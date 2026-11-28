@@ -657,6 +657,58 @@ mod tests {
         state.clear().unwrap();
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn windows_fixture_replacement_revokes_pending_note_and_preserves_both_vaults() {
+        use crate::native_review::{NativeApproval, ReviewDocument};
+
+        let fixture = VaultFixture::new();
+        let separate = fixture.base.join("Separate Vault");
+        std::fs::create_dir(fixture.vault.join("Python")).unwrap();
+        std::fs::create_dir_all(separate.join("Python")).unwrap();
+        let original = fixture.vault.join("Python/Original.md");
+        std::fs::write(&original, "Original synthetic note").unwrap();
+        let state = &fixture.state;
+        let pending = state
+            .prepare_note(
+                &CreateNote {
+                    topic: "Python".into(),
+                    title: "Cancelled Create".into(),
+                    content: "Synthetic title and body from Vault A.".into(),
+                },
+                fixture.app.clone(),
+            )
+            .unwrap();
+        let review = ReviewDocument::proposal(&pending.diff).unwrap();
+        let approval = NativeApproval::for_fixture(review.binding_sha256());
+
+        assert!(!state.clear().unwrap().selected);
+        assert!(
+            state
+                .select(separate.clone(), fixture.app.clone())
+                .unwrap()
+                .selected
+        );
+        assert!(state.create_note(pending, approval).is_err());
+        assert!(state
+            .search(Search {
+                topic: "Python".into(),
+                query: "Original".into()
+            })
+            .unwrap()
+            .notes
+            .is_empty());
+        assert!(!fixture.vault.join("Python/Cancelled Create.md").exists());
+        assert_eq!(
+            std::fs::read_dir(separate.join("Python")).unwrap().count(),
+            0
+        );
+        assert_eq!(
+            std::fs::read_to_string(original).unwrap(),
+            "Original synthetic note"
+        );
+    }
+
     #[test]
     fn no_root_is_granted_by_default_or_by_clear() {
         let v = Vault::default();

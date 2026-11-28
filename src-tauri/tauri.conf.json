@@ -34,7 +34,11 @@
     "targets": ["nsis"],
     "windows": {
       "allowDowngrades": false,
+      "webviewInstallMode": { "type": "skip" },
       "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "windows/webview2-prerequisite.nsh",
+        "template": "windows/installer.nsi",
         "compression": "none"
       }
     },

@@ -48,6 +48,7 @@ mod startup;
 #[cfg(test)]
 mod transcript_layout; // Synthetic fragment/quota seams only; no active store migration.
 mod webview_render_observer;
+mod webview_vault_privacy;
 mod window_controls;
 mod window_guard;
 #[allow(dead_code)]
@@ -165,6 +166,7 @@ struct Host {
     projects: Mutex<Result<projects::Projects, StoreError>>,
     github: Mutex<github_host::GithubHost>,
     obsidian: obsidian::Vault,
+    vault_form_privacy: webview_vault_privacy::VaultFormPrivacy,
     sessions: Mutex<SessionState>,
     attachments: Mutex<AttachmentRegistry>,
     persistent: Mutex<Result<Persistence, StoreError>>,
@@ -419,6 +421,7 @@ fn get_obsidian_status(
     host: State<'_, Host>,
 ) -> Result<obsidian::Status, String> {
     trusted(&window)?;
+    host.vault_form_privacy.require()?;
     host.obsidian.status()
 }
 
@@ -429,6 +432,7 @@ async fn select_obsidian_vault(
     host: State<'_, Host>,
 ) -> Result<obsidian::Status, String> {
     trusted(&window)?;
+    host.vault_form_privacy.require()?;
     #[cfg(windows)]
     {
         let guard = host.enter_native_dialog()?;
@@ -483,6 +487,7 @@ fn list_obsidian_notes(
     input: obsidian::Search,
 ) -> Result<obsidian::SearchResults, String> {
     trusted(&window)?;
+    host.vault_form_privacy.require()?;
     let _guard = host.enter_native_dialog()?;
     host.idle()?;
     host.obsidian.search(input)
@@ -495,6 +500,7 @@ async fn read_obsidian_note(
     input: obsidian::OpenNote,
 ) -> Result<(), String> {
     trusted(&window)?;
+    host.vault_form_privacy.require()?;
     #[cfg(windows)]
     {
         let guard = host.enter_native_dialog()?;
@@ -542,6 +548,7 @@ async fn create_obsidian_topic(
     input: obsidian::CreateTopic,
 ) -> Result<obsidian::RelativePath, String> {
     trusted(&window)?;
+    host.vault_form_privacy.require()?;
     #[cfg(windows)]
     {
         let guard = host.enter_native_dialog()?;
@@ -568,6 +575,7 @@ async fn create_obsidian_note(
     input: obsidian::CreateNote,
 ) -> Result<obsidian::RelativePath, String> {
     trusted(&window)?;
+    host.vault_form_privacy.require()?;
     #[cfg(windows)]
     {
         let guard = host.enter_native_dialog()?;
@@ -2123,6 +2131,7 @@ pub fn run() {
             app.state::<render_trace::RenderTrace>()
                 .native(render_trace::NativePhase::ParentCreated);
             webview_render_observer::attach(&window);
+            let vault_form_privacy = webview_vault_privacy::VaultFormPrivacy::attach(&window);
             gate.start_monitor(window);
             // Existing local-data base only; PrivateStore creates its own fixed
             // protected child. Never reset/repair an unavailable existing store.
@@ -2177,6 +2186,7 @@ pub fn run() {
                 ),
                 github: Mutex::new(github),
                 obsidian: obsidian::Vault::default(),
+                vault_form_privacy,
                 sessions: Mutex::new(SessionState::default()),
                 attachments: Mutex::new(AttachmentRegistry::default()),
                 persistent: Mutex::new(persistence),
@@ -2404,6 +2414,7 @@ mod tests {
             projects: Mutex::new(Err(StoreError::Unavailable)),
             github: Mutex::new(github_host::GithubHost::default()),
             obsidian: obsidian::Vault::default(),
+            vault_form_privacy: webview_vault_privacy::VaultFormPrivacy::default(),
             sessions: Mutex::new(SessionState::default()),
             attachments: Mutex::new(AttachmentRegistry::default()),
             persistent: Mutex::new(Err(StoreError::Unavailable)),

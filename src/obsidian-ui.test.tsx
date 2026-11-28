@@ -58,6 +58,41 @@ describe('Aster_obsidian manual vault', () => {
     expect(screen.getByText('Selected vault: Vault')).toBeTruthy();
   });
 
+  it('does not offer an editable vault when native form privacy is unavailable', async () => {
+    const host = bridge();
+    host.getObsidianStatus.mockRejectedValueOnce('obsidian_privacy_unavailable');
+    render(<VaultSettings bridge={host} locked={false}/>);
+    await screen.findByText(/could not verify that WebView2 form suggestions are disabled/);
+    expect(button('Choose vault in Windows').disabled).toBe(true);
+    fireEvent.click(button('Choose vault in Windows'));
+    expect(host.selectObsidianVault).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('New note title (without .md)')).toBeNull();
+  });
+
+  it('disables HTML autofill and discards a cancelled draft on disconnect and replacement', async () => {
+    const host = await openVault();
+    const title = screen.getByLabelText('New note title (without .md)');
+    expect(title.closest('form')?.getAttribute('autocomplete')).toBe('off');
+    for (const label of ['Topic folder', 'Filter note titles (optional)', 'New note title (without .md)', 'New note contents']) {
+      expect(screen.getByLabelText(label).getAttribute('autocomplete')).toBe('off');
+    }
+    host.createObsidianNote.mockRejectedValueOnce('cancelled');
+    fireEvent.change(title, { target: { value: 'Cancelled Create' } });
+    fireEvent.change(screen.getByLabelText('New note contents'), { target: { value: 'Synthetic vault A' } });
+    fireEvent.click(button('Review new note in Windows'));
+    await screen.findByText('No change was made.');
+    fireEvent.click(button('Disconnect vault'));
+    await screen.findByText('No vault is connected.');
+    host.selectObsidianVault.mockResolvedValueOnce({ selected: true, label: 'Separate Vault' });
+    fireEvent.click(button('Choose vault in Windows'));
+    await screen.findByText('Selected vault: Separate Vault');
+    expect((screen.getByLabelText('New note title (without .md)') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('New note contents') as HTMLTextAreaElement).value).toBe('');
+    expect((screen.getByLabelText('Topic folder') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('Filter note titles (optional)') as HTMLInputElement).value).toBe('');
+    expect(host.createObsidianNote).toHaveBeenCalledTimes(1);
+  });
+
   it('qualifies an empty result when the host stopped before checking the whole topic', async () => {
     const host = await openVault();
     host.listObsidianNotes.mockResolvedValueOnce({ notes: [], limited: true });
