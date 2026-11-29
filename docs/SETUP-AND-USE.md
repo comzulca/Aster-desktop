@@ -28,6 +28,8 @@ notice and leave Windows protections unchanged. If Setup opens and offers
 **Add/Reinstall components** for the same version, use it to reinstall without
 a separate uninstall. Reopen Aster after successful setup.
 
+For a test report, open **Help → About Aster** (also **Settings → About**) and record the version, build type and complete source commit. Compare the commit with the verified artifact manifest. A PR diagnostic installer displays the exact checkout used by CI, which is normally the PR test-merge commit, not the branch head. A local development build without packaging provenance says **Not recorded**. About does not verify the signature or replace the installer checksum.
+
 ## Configure before sending
 
 1. Open **Settings → Providers**. Configure/change the direct Meta Model API key only in the native Windows dialogue, then use **Validate key in Windows** as needed. Never paste a key in chat, a repository, a prompt or an ordinary settings text field. Successful model retrieval proves current-key authentication/model visibility, not billing, quota or territorial eligibility.

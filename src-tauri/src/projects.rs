@@ -773,6 +773,9 @@ mod tests {
             assert!(!next.assignments.contains_key(&retired));
             let visible = next.visible_for(&native_history.project_history().unwrap());
             assert_eq!(visible.assignments.len(), 1);
+            let saved = native_history.list().unwrap();
+            assert_eq!(saved.len(), 1);
+            assert_eq!(saved[0].id, target);
         });
         // Cleanup targets only the freshly generated disposable fixture root.
         std::fs::remove_dir_all(&base).unwrap();

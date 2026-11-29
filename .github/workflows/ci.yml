@@ -277,6 +277,40 @@ jobs:
             live_meta_called = $false
             cases = $credentialResults
           } | ConvertTo-Json -Depth 5 | Tee-Object -FilePath reports/native-synthetic-credential-fixture.json
+      - name: Verify synthetic native Projects and History persistence
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          # Exact opt-in case: Rust creates and removes a fresh, random temp
+          # profile under this hosted Windows principal. No app or provider is started.
+          $case = 'projects::tests::native_projects_v1_and_v2_replay_in_an_isolated_windows_profile'
+          $started = (Get-Date).ToUniversalTime().ToString('o')
+          $testOutput = @(& cargo test --manifest-path src-tauri/Cargo.toml --locked --lib $case -- --ignored --exact --test-threads=1 2>&1)
+          $testExit = $LASTEXITCODE
+          $testOutput | Write-Output
+          $textOutput = ($testOutput | ForEach-Object { [string]$_ }) -join "`n"
+          if ($testExit -ne 0 -or
+              $textOutput -cnotmatch '(?m)^running 1 test\r?$' -or
+              $textOutput -cnotmatch ('(?m)^test ' + [regex]::Escape($case) + ' \.\.\. ok\r?$') -or
+              $textOutput -cnotmatch '(?m)^test result: ok\. 1 passed; 0 failed; 0 ignored;') {
+            throw 'Exact isolated Projects persistence fixture did not execute and pass.'
+          }
+          $revision = & git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $revision -cne $env:GITHUB_SHA) {
+            throw 'Isolated Projects persistence fixture source identity changed.'
+          }
+          [ordered]@{
+            classification = 'hosted-isolated-windows-dpapi-fixture-not-installed-acceptance'
+            source_revision = $revision
+            workflow_run_id = $env:GITHUB_RUN_ID
+            workflow_run_attempt = $env:GITHUB_RUN_ATTEMPT
+            principal = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+            os_version = [System.Environment]::OSVersion.VersionString
+            case = $case
+            status = 'PASS'
+            started_at_utc = $started
+            completed_at_utc = (Get-Date).ToUniversalTime().ToString('o')
+          } | ConvertTo-Json | Tee-Object -FilePath reports/projects-persistence-fixture.json
       - name: RustSec advisory gate
         run: |
           cargo install cargo-audit --locked --version 0.22.2
@@ -361,8 +395,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/ci/third_party_notices.py reports/packaging-metadata.json reports/packaging-metadata-windows.json . reports/THIRD-PARTY-NOTICES.txt reports/third-party-notice-inventory.json x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $revision = & git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $revision -cnotmatch '^[a-f0-9]{40}$' -or $revision -cne $env:GITHUB_SHA) { throw 'Checked-out source revision differs from the packaging context.' }
+          $packageClassification = 'unsigned-engineering-candidate'
+          if ($env:GITHUB_REF -ceq 'refs/heads/main' -and $env:GITHUB_EVENT_NAME -cin @('push', 'workflow_dispatch')) {
+            $packageClassification = 'unsigned-engineering-build'
+          }
+          $env:ASTER_PACKAGE_SOURCE_REVISION = $revision
+          $env:ASTER_PACKAGE_CLASSIFICATION = $packageClassification
           corepack pnpm exec tauri build --ci --no-sign
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $rendererIdentity = @(Get-ChildItem -LiteralPath dist/assets -File -Filter '*.js' -ErrorAction Stop | Where-Object {
+            $body = [System.IO.File]::ReadAllText($_.FullName)
+            $body.Contains($revision) -and $body.Contains($packageClassification)
+          })
+          if ($rendererIdentity.Count -ne 1) { throw 'Built About renderer does not contain the exact installer source revision and build type.' }
           # Synthetic pre-bootstrap checks only: no GUI, owner stores, key,
           # Meta endpoint or normal application startup is entered.
           # Release uses the Windows GUI subsystem. A terminal unredirected
@@ -529,12 +576,8 @@ jobs:
           New-Item -ItemType Directory -Force reports/engineering-installer | Out-Null
           Copy-Item -LiteralPath $installer.FullName -Destination reports/engineering-installer -ErrorAction Stop
           Copy-Item reports/THIRD-PARTY-NOTICES.txt,reports/third-party-notice-inventory.json,reports/installer-payload-list.txt -Destination reports/engineering-installer -ErrorAction Stop
-          $revision = & git rev-parse HEAD
-          if ($LASTEXITCODE -ne 0 -or $revision -ne $env:GITHUB_SHA) { throw 'Checked-out source revision changed.' }
-          $packageClassification = 'unsigned-engineering-candidate'
-          if ($env:GITHUB_REF -ceq 'refs/heads/main' -and $env:GITHUB_EVENT_NAME -cin @('push', 'workflow_dispatch')) {
-            $packageClassification = 'unsigned-engineering-build'
-          }
+          $finalRevision = & git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $finalRevision -cne $revision -or $finalRevision -cne $env:GITHUB_SHA) { throw 'Checked-out source revision changed.' }
           $details = [ordered]@{
             classification = $packageClassification
             workflow_ref = $env:GITHUB_REF
