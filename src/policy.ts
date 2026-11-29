@@ -100,6 +100,10 @@ export function validStreamEvent(v: unknown): v is StreamEvent {
   return v.type === 'terminal' && exact(v, v.errorCode === undefined ? ['requestId','conversationId','type','status'] : ['requestId','conversationId','type','status','errorCode']) &&
     terminalStates.includes(v.status as typeof terminalStates[number]) && (v.errorCode === undefined || (typeof v.errorCode === 'string' && /^[a-z0-9_]{1,80}$/.test(v.errorCode)));
 }
+export function validDeleteReceipt(value: unknown): value is { deleted: boolean } {
+  if (!record(value) || Reflect.ownKeys(value).length !== 1) return false;
+  return typeof Object.getOwnPropertyDescriptor(value, 'deleted')?.value === 'boolean';
+}
 export function validSummary(v: unknown): v is ConversationSummary {
   return record(v) && exact(v, ['id','title','updatedAt','entryCount']) && validId(v.id) && typeof v.title === 'string' && utf8Bytes(v.title) <= 256 && safeInteger(v.updatedAt) && safeInteger(v.entryCount) && v.entryCount <= MAX_CONVERSATION_ENTRIES;
 }
