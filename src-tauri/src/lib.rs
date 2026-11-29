@@ -524,6 +524,28 @@ async fn read_obsidian_note(
     }
 }
 
+#[cfg(any(test, windows))]
+fn obsidian_review_error(error: native_review::ReviewError) -> &'static str {
+    use native_review::ReviewError;
+    match error {
+        ReviewError::Expired => "obsidian_review_expired",
+        ReviewError::Cancelled => "cancelled",
+        ReviewError::Unavailable
+        | ReviewError::DisplayFailed
+        | ReviewError::Invalid
+        | ReviewError::Limit => "obsidian_unavailable",
+    }
+}
+
+#[cfg(any(test, windows))]
+fn obsidian_review_result(
+    result: Result<Option<native_review::NativeApproval>, native_review::ReviewError>,
+) -> Result<native_review::NativeApproval, String> {
+    result
+        .map_err(obsidian_review_error)?
+        .ok_or_else(|| "cancelled".to_owned())
+}
+
 #[cfg(windows)]
 async fn obsidian_confirm(
     hwnd: usize,
@@ -533,9 +555,7 @@ async fn obsidian_confirm(
     let worker_lease = guard.worker_lease();
     tauri::async_runtime::spawn_blocking(move || {
         let _worker_lease = worker_lease;
-        native_review::confirm_owned(&document, hwnd)
-            .map_err(|_| "obsidian_unavailable".to_owned())?
-            .ok_or_else(|| "cancelled".to_owned())
+        obsidian_review_result(native_review::confirm_owned(&document, hwnd))
     })
     .await
     .map_err(|_| "obsidian_unavailable".to_owned())?
@@ -588,8 +608,13 @@ async fn create_obsidian_note(
         // A previous cancelled waiter can never publish its pending proposal.
         host.obsidian.discard_note();
         let candidate = host.obsidian.prepare_note(&input, local_data)?;
-        let document =
-            ReviewDocument::proposal(&candidate.diff).map_err(|_| "obsidian_unavailable")?;
+        let document = match candidate.new_file_review_document() {
+            Ok(document) => document,
+            Err(err) => {
+                host.obsidian.discard_note();
+                return Err(obsidian_review_error(err).into());
+            }
+        };
         let approval = match obsidian_confirm(hwnd, document, &guard).await {
             Ok(approval) => approval,
             Err(err) => {
@@ -2309,6 +2334,29 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn obsidian_distinguishes_expiry_cancel_and_native_failure() {
+        use native_review::ReviewError;
+        for (outcome, code) in [
+            (Ok(None), "cancelled"),
+            (Err(ReviewError::Cancelled), "cancelled"),
+            (Err(ReviewError::Expired), "obsidian_review_expired"),
+            (Err(ReviewError::Unavailable), "obsidian_unavailable"),
+            (Err(ReviewError::DisplayFailed), "obsidian_unavailable"),
+            (Err(ReviewError::Invalid), "obsidian_unavailable"),
+            (Err(ReviewError::Limit), "obsidian_unavailable"),
+        ] {
+            assert_eq!(obsidian_review_result(outcome).err().as_deref(), Some(code));
+        }
+        assert!(
+            obsidian_review_result(Ok(Some(native_review::NativeApproval::for_fixture(
+                "matching"
+            ))))
+            .is_ok()
+        );
+    }
+
     #[test]
     fn credential_status_distinguishes_absence_store_failure_and_rejected_proof() {
         let unexpected = |_: &str| panic!("no key to validate");

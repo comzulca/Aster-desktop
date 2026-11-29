@@ -51,13 +51,14 @@ pub enum WorkspaceError {
     TooLarge,
     Io,
     AttentionRequired,
+    ReviewExpired,
 }
 
 impl WorkspaceError {
     pub fn code(self) -> &'static str {
         match self {
             Self::Unavailable => "WORKSPACE_UNAVAILABLE",
-            Self::Denied => "WORKSPACE_DENIED",
+            Self::Denied | Self::ReviewExpired => "WORKSPACE_DENIED",
             Self::Conflict => "WORKSPACE_CONFLICT",
             Self::TooLarge => "WORKSPACE_LIMIT_EXCEEDED",
             Self::Io => "WORKSPACE_IO_ERROR",
@@ -113,6 +114,22 @@ pub struct ProposalReview {
     pub diff: String,
     pub proposal_id: String,
     pub apply_available: bool,
+    /// Never serialized or accepted from the renderer.
+    #[serde(skip)]
+    new_file_deadline: Option<Instant>,
+}
+
+#[cfg(windows)]
+impl ProposalReview {
+    pub(crate) fn new_file_review_document(
+        &self,
+    ) -> Result<crate::native_review::ReviewDocument, crate::native_review::ReviewError> {
+        let deadline = self
+            .new_file_deadline
+            .ok_or(crate::native_review::ReviewError::Invalid)?;
+        Ok(crate::native_review::ReviewDocument::proposal(&self.diff)?
+            .with_source_deadline(deadline))
+    }
 }
 
 /// Model output is untrusted data. Parsing this closed object never creates
@@ -935,6 +952,7 @@ impl Workspace {
                 diff,
                 proposal_id,
                 apply_available: false,
+                new_file_deadline: None,
             })
         }
         #[cfg(not(windows))]
@@ -1051,6 +1069,7 @@ impl Workspace {
         if state.creations.contains_key(&nonce) || state.proposals.contains_key(&nonce) {
             return Err(WorkspaceError::Unavailable);
         }
+        let deadline = now + GRANT_LIFETIME;
         state.creations.insert(
             nonce.clone(),
             PendingCreation {
@@ -1065,7 +1084,7 @@ impl Workspace {
                 complete_diff: diff.clone(),
                 review_binding,
                 journal_root,
-                deadline: now + GRANT_LIFETIME,
+                deadline,
             },
         );
         Ok(ProposalReview {
@@ -1077,6 +1096,7 @@ impl Workspace {
             diff,
             proposal_id: nonce,
             apply_available: false,
+            new_file_deadline: Some(deadline),
         })
     }
 
@@ -1135,15 +1155,20 @@ impl Workspace {
             .creations
             .remove(proposal_id)
             .ok_or(WorkspaceError::Denied)?;
-        approval
-            .consume(&pending.review_binding)
-            .map_err(|_| WorkspaceError::Denied)?;
-        if pending.root_epoch != state.epoch || pending.deadline <= Instant::now() {
+        let reviewed = approval.consume(&pending.review_binding);
+        if pending.root_epoch != state.epoch {
             return Err(WorkspaceError::Denied);
         }
         let root = state.root.as_ref().ok_or(WorkspaceError::Denied)?;
         if root.id != pending.root_id {
             return Err(WorkspaceError::Conflict);
+        }
+        reviewed.map_err(|err| match err {
+            crate::native_review::ReviewError::Expired => WorkspaceError::ReviewExpired,
+            _ => WorkspaceError::Denied,
+        })?;
+        if pending.deadline <= Instant::now() {
+            return Err(WorkspaceError::ReviewExpired);
         }
         windows_fs::check_root(&pending.journal_root)?;
         let _journal_pins =
@@ -1180,6 +1205,11 @@ impl Workspace {
             content_bytes: pending.new_content.len(),
             review_binding_sha256: pending.review_binding,
         };
+        // Read-only revalidation can take time. Do not start the durable
+        // transaction if the host's original proposal lifetime has elapsed.
+        if pending.deadline <= Instant::now() {
+            return Err(WorkspaceError::ReviewExpired);
+        }
         // Any failure after durable intent is ATTENTION_REQUIRED. Never remove
         // a partially created target or an ambiguous immutable journal.
         let publish = (|| {
@@ -3709,6 +3739,13 @@ mod tests {
             .get_mut(&proposal.proposal_id)
             .unwrap()
             .deadline = Instant::now();
+        assert_eq!(
+            fixture
+                .workspace
+                .apply_new_file_candidate(&proposal.proposal_id, synthetic_approval(&proposal))
+                .unwrap_err(),
+            WorkspaceError::ReviewExpired
+        );
         assert_eq!(
             fixture
                 .workspace

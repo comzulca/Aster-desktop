@@ -228,7 +228,7 @@ impl ReviewDocument {
         );
         self
     }
-    fn effective_deadline(&self, start: Instant) -> Instant {
+    pub(crate) fn effective_deadline(&self, start: Instant) -> Instant {
         self.source_deadline
             .map_or(start + REVIEW_LIFETIME, |source| {
                 source.min(start + REVIEW_LIFETIME)
@@ -253,21 +253,26 @@ impl NativeApproval {
         if self.cancellation.is_cancelled() {
             return Err(ReviewError::Cancelled);
         }
-        if self.deadline <= Instant::now() {
-            return Err(ReviewError::Expired);
-        }
         if self.binding != expected_binding {
             return Err(ReviewError::Invalid);
+        }
+        if self.deadline <= Instant::now() {
+            return Err(ReviewError::Expired);
         }
         Ok(())
     }
 
     #[cfg(test)]
     pub(crate) fn for_fixture(binding: &str) -> Self {
+        Self::for_fixture_with_deadline(binding, Instant::now() + REVIEW_LIFETIME)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_fixture_with_deadline(binding: &str, deadline: Instant) -> Self {
         // Synthetic grant-state/publication proof ONLY, never native consent.
         Self {
             binding: binding.to_owned(),
-            deadline: Instant::now() + REVIEW_LIFETIME,
+            deadline,
             cancellation: ReviewCancellation::default(),
         }
     }
@@ -755,13 +760,51 @@ mod windows {
         if result == -1 || state.failed.get() {
             return Err(ReviewError::DisplayFailed);
         }
-        Ok(result == 1 && state.approved.get() && Instant::now() < deadline)
+        super::dialog_approval(
+            result == 1 && state.approved.get(),
+            Instant::now(),
+            deadline,
+        )
     }
+}
+
+// A confirmed dialog can take time to return from the native message loop.
+#[cfg(any(test, windows))]
+fn dialog_approval(confirmed: bool, now: Instant, deadline: Instant) -> Result<bool, ReviewError> {
+    if confirmed && now >= deadline {
+        return Err(ReviewError::Expired);
+    }
+    Ok(confirmed)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expired_approval_cannot_disguise_a_mismatched_binding() {
+        let deadline = Instant::now();
+        assert_eq!(
+            NativeApproval::for_fixture_with_deadline("reviewed", deadline).consume("other"),
+            Err(ReviewError::Invalid)
+        );
+        assert_eq!(
+            NativeApproval::for_fixture_with_deadline("reviewed", deadline).consume("reviewed"),
+            Err(ReviewError::Expired)
+        );
+    }
+
+    #[test]
+    fn confirmed_dialog_expiring_during_teardown_is_not_misreported_as_cancelled() {
+        let deadline = Instant::now();
+        let before = deadline - Duration::from_millis(1);
+        assert_eq!(dialog_approval(true, before, deadline), Ok(true));
+        assert_eq!(
+            dialog_approval(true, deadline, deadline),
+            Err(ReviewError::Expired)
+        );
+        assert_eq!(dialog_approval(false, deadline, deadline), Ok(false));
+    }
 
     #[cfg(windows)]
     #[test]

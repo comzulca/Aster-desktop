@@ -4,6 +4,7 @@ import type { ObsidianBridge, ObsidianNotes, ObsidianStatus } from './obsidian-u
 
 const messages: Record<string, string> = {
   cancelled: 'No change was made.',
+  obsidian_review_expired: 'The review expired. No change was made. Open a new review to try again.',
   obsidian_not_selected: 'Choose a Markdown vault folder first.',
   obsidian_invalid: 'Use a supported local folder and portable topic or note name.',
   obsidian_limit: 'This vault operation exceeds its local limits. Narrow the lookup or shorten the note.',
@@ -41,9 +42,12 @@ export function VaultSettings({ bridge, locked, onBusyChange }: {
   const enabled = Boolean(bridge.getObsidianStatus && bridge.selectObsidianVault &&
     bridge.clearObsidianVault && bridge.listObsidianNotes && bridge.readObsidianNote &&
     bridge.createObsidianNote && bridge.createObsidianTopic);
+  function clearForm() {
+    setNotes(null); setTopic(''); setQuery(''); setTitle(''); setContent('');
+  }
   function updateStatus(value: unknown) {
     if (!validVaultStatus(value)) throw new Error('invalid_vault_status');
-    setStatus(value); setNotes(null); setTopic(''); setQuery(''); setTitle(''); setContent('');
+    setStatus(value); clearForm();
     setNotices(value.selected ? 'Vault connected for this session.' : 'No vault is connected.');
   }
   useEffect(() => {
@@ -67,8 +71,8 @@ export function VaultSettings({ bridge, locked, onBusyChange }: {
     return () => { session.current++; };
   }, [bridge, enabled]);
   useEffect(() => () => onBusyChange?.(false), [bridge, onBusyChange]);
-  async function run<T>(operation: () => Promise<T>, accept: (value: T) => void) {
-    if (!enabled || checking || locked || work.current || privacyUnavailable) return;
+  async function run<T>(operation: () => Promise<T>, accept: (value: T) => void, mode: 'edit' | 'disconnect' = 'edit') {
+    if (!enabled || checking || locked || work.current || (privacyUnavailable && mode !== 'disconnect')) return;
     const current = session.current;
     work.current = true; onBusyChange?.(true); setBusy(true); setNotices('');
     try {
@@ -76,7 +80,10 @@ export function VaultSettings({ bridge, locked, onBusyChange }: {
       if (session.current === current) accept(result);
     } catch (error) {
       if (session.current === current) {
-        setPrivacyUnavailable(errorCode(error) === 'obsidian_privacy_unavailable');
+        if (errorCode(error) === 'obsidian_privacy_unavailable') {
+          setPrivacyUnavailable(true);
+          clearForm();
+        }
         setNotices(message(error));
       }
     } finally {
@@ -85,7 +92,10 @@ export function VaultSettings({ bridge, locked, onBusyChange }: {
       }
     }
   }
-  const blocked = !enabled || checking || locked || busy || privacyUnavailable;
+  const busyOrLocked = !enabled || checking || locked || busy;
+  const blocked = busyOrLocked || privacyUnavailable;
+  // If status itself was denied, the host can still revoke a prior grant.
+  const canShowDisconnect = status?.selected || (privacyUnavailable && status === null);
   const topicValid = component(topic);
   const queryValid = new TextEncoder().encode(query).byteLength <= 256;
   const noteValid = topicValid && component(title) && !!content.trim() &&
@@ -96,7 +106,7 @@ export function VaultSettings({ bridge, locked, onBusyChange }: {
     <p>{status?.selected ? 'Selected vault: ' + status.label : 'Choose a folder in Windows. Reconnect it after restarting Aster.'}</p>
     <div className="settings-actions">
       <button className="secondary-action" disabled={blocked} onClick={() => void run(() => bridge.selectObsidianVault!(), updateStatus)}>Choose vault in Windows</button>
-      {status?.selected && <button className="secondary-action" disabled={blocked} onClick={() => void run(() => bridge.clearObsidianVault!(), updateStatus)}>Disconnect vault</button>}
+      {canShowDisconnect && <button className="secondary-action" disabled={busyOrLocked} onClick={() => void run(() => bridge.clearObsidianVault!(), updateStatus, 'disconnect')}>Disconnect vault</button>}
     </div>
     {status?.selected && !privacyUnavailable && <form autoComplete="off" onSubmit={event => event.preventDefault()}>
       <label htmlFor={id + '-topic'}>Topic folder</label>
