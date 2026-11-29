@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { nativeBridge } from './bridge';
 import { Projects } from './Projects';
-import { formatGbp, parseGbp, monthlyCapPence, percentBasisPoints, DEFAULT_FIRST_REMAINING_BPS, DEFAULT_SECOND_REMAINING_BPS, DEFAULT_UK_VAT_BPS, MAX_CONVERSATION_BYTES, MAX_MESSAGE_BYTES, MODEL_LABEL, REASONING_EFFORTS, utf8Bytes, validAttachmentSummaries, validConversation, validMessage, validStatus, validStreamEvent, validSummaries } from './policy';
+import { formatGbp, parseGbp, monthlyCapPence, percentBasisPoints, DEFAULT_FIRST_REMAINING_BPS, DEFAULT_SECOND_REMAINING_BPS, DEFAULT_UK_VAT_BPS, MAX_CONVERSATION_BYTES, MAX_MESSAGE_BYTES, MODEL_LABEL, REASONING_EFFORTS, utf8Bytes, validAttachmentSummaries, validConversation, validDeleteReceipt, validMessage, validStatus, validStreamEvent, validSummaries } from './policy';
 import { DEFAULT_MODEL, type AppStatus, type AttachmentSummary, type Bridge, type BudgetIntent, type MonthlyBudgetIntent, type Conversation, type ConversationEntry, type ConversationSummary, type DataClass, type GenerationBinding, type GenerationFinished, type ReasoningEffort, type RendererTracePhase, type WindowAction } from './types';
 import wordmark from './assets/aster-wordmark.png';
 import readyArtwork from './assets/aster-ready.png';
@@ -14,6 +14,9 @@ import { RenderingDiagnostics } from './RenderingDiagnostics';
 import { SpeechControl, capturePending, speechStatus, type SpeechPhase } from './SpeechControl';
 
 type DisplayEntry = Omit<ConversationEntry, 'state'> & { state: ConversationEntry['state'] | 'streaming' };
+type HistoryReadRetry = { id: string; removal: 'confirmed' | 'unverified' };
+const removalConfirmed = 'Removed from visible history.';
+const removalRetainedRecords = 'Encrypted recovery records remain; spending and credentials are unchanged.';
 const uuid = () => crypto.randomUUID();
 const availabilityText: Record<AppStatus['availability'], string> = {
   version_expired: 'This version can no longer send messages. Install the current stable Windows version from Aster Desktop’s GitHub Releases.',
@@ -257,6 +260,10 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
   const [cancelling, setCancelling] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [historyReadRetry, setHistoryReadRetry] = useState<HistoryReadRetry | null>(null);
+  // Only a strictly validated success can add an ID. A stale list must not
+  // re-display a native-confirmed removal during this process.
+  const historyView = useRef({ bridge, removed: new Set<string>() });
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [compact, setCompact] = useState(false);
@@ -358,8 +365,8 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
     }
   }
 
-  function adopt(value: Conversation | null) {
-    if (conversationRef.current !== (value?.id ?? null)) discardAttachments();
+  function adopt(value: Conversation | null, revokeAttachments = true) {
+    if (conversationRef.current !== (value?.id ?? null)) discardAttachments(revokeAttachments);
     conversationRef.current = value?.id ?? null;
     setConversation(value); setEntries(value?.entries ?? []);
     const restored = drafts.current.read(value?.id ?? '$unsaved'); draftValue.current = restored;
@@ -371,15 +378,23 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
     statusRef.current = value; setStatus(value); setHostState('ready');
     return value;
   }
-  async function refreshList() {
+  async function refreshList(expectRemoved?: string) {
+    const view = historyView.current;
     const value: unknown = await bridge.listConversations();
-    if (!validSummaries(value)) throw new Error('history_unavailable');
-    const ordered = [...value].sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id, 'en-GB'));
-    setSummaries(ordered); return ordered;
+    if (view.bridge !== bridge || historyView.current !== view || !validSummaries(value) ||
+        (expectRemoved && value.some(item => item.id === expectRemoved))) {
+      throw new Error('history_unavailable');
+    }
+    const visible = value.filter(item => !view.removed.has(item.id));
+    visible.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id, 'en-GB'));
+    setSummaries(current => historyView.current === view ? visible.filter(item => !view.removed.has(item.id)) : current);
+    return visible;
   }
   async function readConversation(id: string) {
+    const view = historyView.current;
     const value: unknown = await bridge.loadConversation({ conversationId: id });
-    if (!validConversation(value) || value.id !== id) throw new Error('history_unavailable');
+    if (view.bridge !== bridge || historyView.current !== view ||
+        !validConversation(value) || value.id !== id || view.removed.has(id)) throw new Error('history_unavailable');
     return value;
   }
   function isLocked() { return busyRef.current || Boolean(activeRef.current) || Boolean(statusRef.current?.activeRequest); }
@@ -407,6 +422,13 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
     renderMarkerCount.current++;
     void bridge.recordRenderEvent({ protocolVersion: 1, phase }).catch(() => {});
   }
+
+  useEffect(() => {
+    if (historyView.current.bridge !== bridge) {
+      historyView.current = { bridge, removed: new Set<string>() };
+      setHistoryReadRetry(null);
+    }
+  }, [bridge]);
 
   useEffect(() => {
     markRender('mounted');
@@ -651,20 +673,91 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
     if (!drafts.current.write(saved.id, draftValue.current)) throw new Error('history_limit');
     drafts.current.forget('$unsaved'); adopt(saved); await refreshList();
   }
+  async function refreshRemovalView(retry: HistoryReadRetry, view: typeof historyView.current) {
+    const confirmed = retry.removal === 'confirmed';
+    let list: ConversationSummary[];
+    try {
+      // Native-confirmed removal cannot be undone by a failed or stale read.
+      list = await refreshList(confirmed ? retry.id : undefined);
+    } catch {
+      if (historyView.current !== view) return;
+      setHistoryReadRetry(retry);
+      setNotice(confirmed
+        ? `${removalConfirmed} The saved history list could not be refreshed. ${removalRetainedRecords}`
+        : 'The removal could not be verified. The saved history list could not be refreshed.');
+      return;
+    }
+    if (historyView.current !== view) return;
+    if (!confirmed) {
+      setHistoryReadRetry(null);
+      if (list.some(item => item.id === retry.id)) {
+        setNotice('The conversation is still listed. The removal receipt was not verified.');
+        return;
+      }
+      // Listing proves visibility only, not the outcome of the earlier call.
+      // Preserve any draft the user may have written since that call.
+      if (conversationRef.current === retry.id) {
+        if (draftValue.current.length) {
+          setHistoryReadRetry(retry);
+          setNotice('The conversation is no longer listed. The removal receipt was not verified. Your draft was kept. Copy or clear it before leaving this conversation.');
+          return;
+        }
+        adopt(null, false);
+      }
+      setNotice('The conversation is no longer listed. The removal receipt was not verified.');
+      return;
+    }
+    if (list.length && conversationRef.current === null && !draftValue.current.length) {
+      try {
+        const next = await readConversation(list[0].id);
+        if (historyView.current !== view) return;
+        if (conversationRef.current === null && !draftValue.current.length) adopt(next, false);
+      } catch {
+        if (historyView.current !== view) return;
+        setHistoryReadRetry(retry);
+        setNotice(`${removalConfirmed} The next conversation could not be opened. ${removalRetainedRecords}`);
+        return;
+      }
+    }
+    setHistoryReadRetry(null);
+    setNotice(`${removalConfirmed} ${removalRetainedRecords}`);
+  }
+  async function retryHistoryRead() {
+    if (!historyReadRetry || isLocked()) return;
+    const view = historyView.current;
+    markBusy(true);
+    try { await refreshRemovalView(historyReadRetry, view); }
+    finally { if (historyView.current === view) markBusy(false); }
+  }
   async function removeConversation() {
     const id = conversationRef.current;
-    if (!id || isLocked()) return;
+    if (!id || isLocked() || (historyReadRetry?.id === id && historyReadRetry.removal === 'unverified')) return;
     if (draftValue.current.length) { setNotice('Keep or clear the current unsent draft before removing this conversation. No draft was discarded.'); return; }
-    markBusy(true); setMenu(null);
+    const view = historyView.current;
+    markBusy(true); setMenu(null); setNotice(null);
     try {
-      const result = await bridge.deleteConversation({ conversationId: id });
-      if (result.deleted) {
-        drafts.current.forget(id);
-        const list = await refreshList(); adopt(list.length ? await readConversation(list[0].id) : null);
-        setNotice('Removed from visible history. Encrypted recovery records remain; spending and credentials are unchanged.');
+      let result: unknown;
+      try { result = await bridge.deleteConversation({ conversationId: id }); }
+      catch { /* A lost IPC result is not proof that native work did not commit. */ }
+      if (historyView.current !== view) return;
+      if (!validDeleteReceipt(result)) {
+        setHistoryReadRetry({ id, removal: 'unverified' });
+        setNotice('The removal could not be verified. Refresh saved history before trying again.');
+        return;
       }
-    } catch (error) { setNotice(safeError(error, 'The conversation was not removed. Check the native confirmation.')); }
-    finally { markBusy(false); }
+      if (!result.deleted) {
+        setNotice('The conversation was not removed. The native review was not confirmed.');
+        return;
+      }
+      view.removed.add(id);
+      setSummaries(current => historyView.current === view ? current.filter(item => item.id !== id) : current);
+      drafts.current.forget(id);
+      // The host already invalidated temporary attachments. The UI need not
+      // dispatch any separate operation while confirming this result.
+      if (conversationRef.current === id) adopt(null, false);
+      setNotice(`${removalConfirmed} ${removalRetainedRecords}`);
+      await refreshRemovalView({ id, removal: 'confirmed' }, view);
+    } finally { if (historyView.current === view) markBusy(false); }
   }
   async function nativeAction(action: () => Promise<unknown>, fallback: string, completed?: (latest: AppStatus) => string) {
     if (isLocked() || !statusRef.current) return;
@@ -1205,7 +1298,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
             </div>
             <button className="secondary-action" disabled={locked || !status || versionExpired || status.budget.configurationMaxUntil === null} onClick={submitMonthlyBudget}>Review monthly spending in Windows</button>
           </section>
-        </div><div hidden={settingsTab !== 'local'}><section className="settings-section"><h3>Saved conversations</h3><p>Host-owned, encrypted history persists across restarts. Loading it restores processed display content and responses, never original files, approvals, active requests or financial authority. Historical page views are local only; reattach a PDF for another complete native reading. No history import or export is enabled.</p><button className="secondary-action" disabled={locked || !conversation} onClick={() => void removeConversation()}><Icon name="trash" size={15}/> Remove this conversation from history…</button><p>Removal needs native confirmation. Encrypted recovery records remain and disk capacity is not reclaimed. Spending, credentials and file-recovery records are unchanged.</p></section></div>
+        </div><div hidden={settingsTab !== 'local'}><section className="settings-section"><h3>Saved conversations</h3><p>Host-owned, encrypted history persists across restarts. Loading it restores processed display content and responses, never original files, approvals, active requests or financial authority. Historical page views are local only; reattach a PDF for another complete native reading. No history import or export is enabled.</p><button className="secondary-action" disabled={locked || !conversation || (historyReadRetry?.id === conversation.id && historyReadRetry.removal === 'unverified')} onClick={() => void removeConversation()}><Icon name="trash" size={15}/> Remove this conversation from history…</button>{historyReadRetry && <button type="button" className="secondary-action" disabled={locked} onClick={() => void retryHistoryRead()}>Refresh saved history</button>}<p>Removal needs native confirmation. Encrypted recovery records remain and disk capacity is not reclaimed. Spending, credentials and file-recovery records are unchanged.</p></section></div>
         </div>
       </div>}
     </section></div>}
