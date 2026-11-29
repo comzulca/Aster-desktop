@@ -1,5 +1,25 @@
 # Current engineering status
 
+## 29 November 2026: Windows security fixes and residual review
+
+[PR #103](https://github.com/comzulca/Aster-desktop/pull/103) reached main at
+[`03cb90d`](https://github.com/comzulca/Aster-desktop/commit/03cb90db5729bccfcd7a2d2eff60e49a2bcdc2a9).
+All five jobs passed on the [separate main run](https://github.com/comzulca/Aster-desktop/actions/runs/46282390416).
+The extracted Windows x64 installer was independently verified: 89,573,047
+bytes, unsigned, SHA-256
+`5cbac2aa34cee8177d1c660f444a2bc292662f147f17600f836f8aad3047e399`.
+The same bytes can be saved as `Aster_0.2.5.1_x64-setup.exe` for manual testing.
+The [CI artifact](https://github.com/comzulca/Aster-desktop/actions/runs/46282390416/artifacts/15319492814)
+expires on 13 December 2026 at 16:34:59 UTC and is not a stable release.
+The source distinguishes expiry from cancellation for native vault reviews,
+requires verified form privacy for vault access, and rejects setup before
+installation when its Evergreen prerequisite is absent or unusable. See the
+[Windows security QA record](qa/V0251-WINDOWS-SECURITY-REMEDIATION.md) for
+the prior installed-profile result, SmartScreen limitation, and remaining
+Windows acceptance. The [residual-behavior review](qa/RESIDUAL-BEHAVIOR-20261129.md)
+records open history, GitHub reader, and project-quota findings. No runtime fix
+for those findings or live full-window compaction is implied.
+
 ## 28 November 2026
 
 [PR #99](https://github.com/comzulca/Aster-desktop/pull/99) reached main at `3115186`. The manifests declare `0.2.5+1`, the numeric Windows product version is 0.2.5.1, and the host reports IPC 6 and policy 4. Projects and the local Markdown vault are included in this source. Live full-window compaction remains disabled. The candidate evidence below records the stage at which it was collected.
