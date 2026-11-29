@@ -5,8 +5,10 @@
 [PR #103](https://github.com/comzulca/Aster-desktop/pull/103) reached main at
 [`03cb90d`](https://github.com/comzulca/Aster-desktop/commit/03cb90db5729bccfcd7a2d2eff60e49a2bcdc2a9).
 All five jobs passed on the [separate main run](https://github.com/comzulca/Aster-desktop/actions/runs/46282390416).
-Its unsigned Windows x64 engineering installer has SHA-256
+The extracted Windows x64 installer was independently verified: 89,573,047
+bytes, unsigned, SHA-256
 `5cbac2aa34cee8177d1c660f444a2bc292662f147f17600f836f8aad3047e399`.
+The same bytes can be saved as `Aster_0.2.5.1_x64-setup.exe` for manual testing.
 The [CI artifact](https://github.com/comzulca/Aster-desktop/actions/runs/46282390416/artifacts/15319492814)
 expires on 13 December 2026 at 16:34:59 UTC and is not a stable release.
 The source distinguishes expiry from cancellation for native vault reviews,

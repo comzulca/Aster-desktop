@@ -34,16 +34,19 @@ it. If Microsoft installation fails, stop and retain its evidence; do not
 weaken Windows protections. The process-scoped Fixed Version experiment in the
 2026-11-28 QA report does not qualify an offline production package.
 
-Before any maintenance page or installation, setup runs a native readiness
-check using a copy of its exact app executable and a new installer-owned
-temporary WebView profile. Its 30-second in-process watchdog starts before
-COM runtime setup; it does not bound all NSIS extraction, launch and cleanup. It checks the Evergreen registration and
-creates and closes an invisible controller without opening the Aster profile,
-loading its UI, or calling any AI provider. It verifies the child process
+The prerequisite runs before maintenance can remove a previous installation
+or install new files. Setup checks the Evergreen registration first. If
+present, it runs a copy of the packaged Aster executable with a new
+installer-owned temporary WebView profile. The probe creates and closes an
+invisible controller without opening the Aster profile, loading its UI, or
+calling any AI provider. Its 30-second in-process watchdog starts before
+COM runtime setup; it does not bound NSIS extraction, launch or cleanup. It verifies the child process
 uses a standard Evergreen installation path and checks that WebView2 exposes
 and enforces the disabled autofill and password-autosave settings. It does not
-bypass enterprise WebView2 profile overrides to qualify a different runtime. Missing registration exits setup
-with status 10; a registered but unusable prerequisite exits with status 11.
+bypass enterprise WebView2 profile overrides to qualify a different runtime.
+Missing registration exits Setup with status 10. A prerequisite that cannot
+be verified, including a failed probe launch or extraction, exits with status
+11. The interactive message also reports the probe stage code when available.
 Both exits also apply to silent setup; none produces a successful install,
 launches Aster or removes an existing installation. This check is distinct
 from normal Aster startup and does not assert that every later launch will
