@@ -340,6 +340,33 @@ pub(crate) struct History {
     fault: bool,
 }
 
+/// Host-only membership view from one verified history state. Unknown is not retired.
+pub(crate) struct ProjectHistory<'a> {
+    live: HashSet<&'a str>,
+    retired: &'a HashSet<String>,
+}
+
+impl<'a> ProjectHistory<'a> {
+    pub(crate) fn is_live(&self, id: &str) -> bool {
+        self.live.contains(id)
+    }
+
+    pub(crate) fn is_retired(&self, id: &str) -> bool {
+        !self.is_live(id) && self.retired.contains(id)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture(
+        live: impl IntoIterator<Item = &'a str>,
+        retired: &'a HashSet<String>,
+    ) -> Self {
+        Self {
+            live: live.into_iter().collect(),
+            retired,
+        }
+    }
+}
+
 impl History {
     pub(crate) fn open(base: &Path) -> Result<Self, StoreError> {
         Self::restore(PrivateStore::open(base, Domain::History)?)
@@ -520,6 +547,14 @@ impl History {
         self.sequence = sequence;
         self.previous_sha256 = digest(&bytes);
         Ok(())
+    }
+
+    pub(crate) fn project_history(&self) -> Result<ProjectHistory<'_>, StoreError> {
+        self.ensure_current()?;
+        Ok(ProjectHistory {
+            live: self.conversations.keys().map(String::as_str).collect(),
+            retired: &self.removed,
+        })
     }
 
     pub(crate) fn list(&self) -> Result<Vec<ConversationSummary>, StoreError> {
@@ -869,6 +904,25 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn projects_membership_distinguishes_live_retired_unknown_and_unreadable() {
+        let mut history = History::memory();
+        let alive = history.create(1).unwrap().id;
+        let retired = history.create(2).unwrap().id;
+        history
+            .remove_after_native_confirmation(&retired, 3)
+            .unwrap();
+        let view = history.project_history().unwrap();
+        assert!(view.is_live(&alive));
+        assert!(!view.is_retired(&alive));
+        assert!(!view.is_live(&retired));
+        assert!(view.is_retired(&retired));
+        assert!(!view.is_live("unknown"));
+        assert!(!view.is_retired("unknown"));
+        history.fault = true;
+        assert_eq!(history.project_history().err(), Some(StoreError::Corrupt));
+    }
 
     #[test]
     fn text_replay_never_revives_invalidation_and_keeps_display() {

@@ -1235,24 +1235,25 @@ async fn reconcile_budget(
         .map_err(code)?;
     Ok(ReconcileReceipt { reconciled: true })
 }
-fn project_conversations(host: &Host) -> Result<Vec<ConversationSummary>, String> {
-    let mut state = host.persistent.lock().map_err(|_| "state_unavailable")?;
-    persistent(&mut state)?.history.list().map_err(code)
-}
 #[tauri::command]
 fn list_projects(
     window: WebviewWindow,
     host: State<'_, Host>,
 ) -> Result<projects::Snapshot, String> {
     trusted(&window)?;
-    let visible = project_conversations(&host).unwrap_or_default();
+    // Keep the verified history guard alive through the snapshot projection.
+    let mut state = host.persistent.lock().map_err(|_| "state_unavailable")?;
+    let history = persistent(&mut state)?
+        .history
+        .project_history()
+        .map_err(code)?;
     host.projects
         .lock()
         .map_err(|_| "state_unavailable")?
         .as_ref()
         .map_err(|e| code(*e))?
         .snapshot()
-        .map(|snapshot| snapshot.visible_for(&visible))
+        .map(|snapshot| snapshot.visible_for(&history))
         .map_err(code)
 }
 #[tauri::command]
@@ -1264,15 +1265,20 @@ fn create_project(
     trusted(&window)?;
     let _guard = host.enter_native_dialog()?;
     host.idle()?;
-    let visible = project_conversations(&host).unwrap_or_default();
+    // Keep the verified history guard alive through the snapshot projection.
+    let mut state = host.persistent.lock().map_err(|_| "state_unavailable")?;
+    let history = persistent(&mut state)?
+        .history
+        .project_history()
+        .map_err(code)?;
     host.projects
         .lock()
         .map_err(|_| "state_unavailable")?
         .as_mut()
         .map_err(|e| code(*e))?
         .create(input)
-        .map(|snapshot| snapshot.visible_for(&visible))
-        .map_err(code)
+        .map(|snapshot| snapshot.visible_for(&history))
+        .map_err(|error| error.code().into())
 }
 #[tauri::command]
 fn assign_conversation_project(
@@ -1283,18 +1289,21 @@ fn assign_conversation_project(
     trusted(&window)?;
     let _guard = host.enter_native_dialog()?;
     host.idle()?;
-    let visible = project_conversations(&host)?;
-    if !visible.iter().any(|item| item.id == input.conversation_id) {
-        return Err("private_store_denied".into());
-    }
+    // History -> Projects is the lock order. Do not carry a membership view
+    // across an unlocked interval or substitute an empty view on read failure.
+    let mut state = host.persistent.lock().map_err(|_| "state_unavailable")?;
+    let history = persistent(&mut state)?
+        .history
+        .project_history()
+        .map_err(code)?;
     host.projects
         .lock()
         .map_err(|_| "state_unavailable")?
         .as_mut()
         .map_err(|e| code(*e))?
-        .assign(input)
-        .map(|snapshot| snapshot.visible_for(&visible))
-        .map_err(code)
+        .assign(input, &history)
+        .map(|snapshot| snapshot.visible_for(&history))
+        .map_err(|error| error.code().into())
 }
 #[tauri::command]
 fn list_conversations(

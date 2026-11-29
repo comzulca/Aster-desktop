@@ -93,6 +93,25 @@ describe('local Projects sidebar', () => {
     expect(bridge.sendMessage).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['project_assignment_capacity', 'There is no available project assignment slot.'],
+    ['project_journal_capacity', 'The Projects journal has reached its write limit.'],
+  ])('distinguishes %s without automatically repeating or refreshing the write', async (code, notice) => {
+    const { bridge } = fakeBridge(baseline, [saved(first, 'Synthetic chat')]);
+    bridge.listProjects = vi.fn(async () => created);
+    bridge.assignConversationProject = vi.fn(async () => { throw code; });
+    const user = userEvent.setup();
+    render(<App bridge={bridge}/>);
+    await user.click(await screen.findByRole('button', { name: /Synthetic chat/ }));
+    await user.click(await screen.findByRole('button', { name: 'Manage project assignment' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Project for this conversation' }), atlas);
+    await user.click(screen.getByRole('button', { name: 'Save assignment' }));
+    expect((await screen.findByRole('alert')).textContent).toContain(notice);
+    expect(bridge.assignConversationProject).toHaveBeenCalledOnce();
+    expect(bridge.listProjects).toHaveBeenCalledOnce();
+    expect(bridge.sendMessage).not.toHaveBeenCalled();
+  });
+
   it('can open and then close title search from the compact sidebar without leaving a filter behind', async () => {
     const { bridge } = fakeBridge(baseline, [saved(first, 'Atlas log'), saved(second, 'Luna log')]);
     bridge.listProjects = vi.fn(async () => empty);
