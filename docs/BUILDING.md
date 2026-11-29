@@ -34,9 +34,10 @@ it. If Microsoft installation fails, stop and retain its evidence; do not
 weaken Windows protections. The process-scoped Fixed Version experiment in the
 2026-11-28 QA report does not qualify an offline production package.
 
-Before any maintenance page or installation, setup runs a time-bounded native
-readiness check using a copy of its exact app executable and a new installer-
-owned temporary WebView profile. It checks the Evergreen registration and
+Before any maintenance page or installation, setup runs a native readiness
+check using a copy of its exact app executable and a new installer-owned
+temporary WebView profile. Its 30-second in-process watchdog starts before
+COM runtime setup; it does not bound all NSIS extraction, launch and cleanup. It checks the Evergreen registration and
 creates and closes an invisible controller without opening the Aster profile,
 loading its UI, or calling any AI provider. It verifies the child process
 uses a standard Evergreen installation path and checks that WebView2 exposes
@@ -46,7 +47,8 @@ with status 10; a registered but unusable prerequisite exits with status 11.
 Both exits also apply to silent setup; none produces a successful install,
 launches Aster or removes an existing installation. This check is distinct
 from normal Aster startup and does not assert that every later launch will
-succeed.
+succeed. A SmartScreen block before Setup opens is not exit 10 or 11 and does
+not qualify this prerequisite. See the [Windows security QA record](qa/V0251-WINDOWS-SECURITY-REMEDIATION.md#follow-up-native-review-deadline-and-distribution-boundary).
 
 The small change to the [vendored NSIS template](../src-tauri/windows/installer.nsi)
 calls the prerequisite in `.onInit`. Tauri's generic pre-install hook runs
