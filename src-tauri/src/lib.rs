@@ -48,6 +48,7 @@ mod startup;
 #[cfg(test)]
 mod transcript_layout; // Synthetic fragment/quota seams only; no active store migration.
 mod webview_render_observer;
+mod webview_vault_privacy;
 mod window_controls;
 mod window_guard;
 #[allow(dead_code)]
@@ -165,6 +166,7 @@ struct Host {
     projects: Mutex<Result<projects::Projects, StoreError>>,
     github: Mutex<github_host::GithubHost>,
     obsidian: obsidian::Vault,
+    vault_form_privacy: webview_vault_privacy::VaultFormPrivacy,
     sessions: Mutex<SessionState>,
     attachments: Mutex<AttachmentRegistry>,
     persistent: Mutex<Result<Persistence, StoreError>>,
@@ -419,6 +421,7 @@ fn get_obsidian_status(
     host: State<'_, Host>,
 ) -> Result<obsidian::Status, String> {
     trusted(&window)?;
+    host.vault_form_privacy.require()?;
     host.obsidian.status()
 }
 
@@ -429,6 +432,7 @@ async fn select_obsidian_vault(
     host: State<'_, Host>,
 ) -> Result<obsidian::Status, String> {
     trusted(&window)?;
+    host.vault_form_privacy.require()?;
     #[cfg(windows)]
     {
         let guard = host.enter_native_dialog()?;
@@ -483,6 +487,7 @@ fn list_obsidian_notes(
     input: obsidian::Search,
 ) -> Result<obsidian::SearchResults, String> {
     trusted(&window)?;
+    host.vault_form_privacy.require()?;
     let _guard = host.enter_native_dialog()?;
     host.idle()?;
     host.obsidian.search(input)
@@ -495,6 +500,7 @@ async fn read_obsidian_note(
     input: obsidian::OpenNote,
 ) -> Result<(), String> {
     trusted(&window)?;
+    host.vault_form_privacy.require()?;
     #[cfg(windows)]
     {
         let guard = host.enter_native_dialog()?;
@@ -518,6 +524,28 @@ async fn read_obsidian_note(
     }
 }
 
+#[cfg(any(test, windows))]
+fn obsidian_review_error(error: native_review::ReviewError) -> &'static str {
+    use native_review::ReviewError;
+    match error {
+        ReviewError::Expired => "obsidian_review_expired",
+        ReviewError::Cancelled => "cancelled",
+        ReviewError::Unavailable
+        | ReviewError::DisplayFailed
+        | ReviewError::Invalid
+        | ReviewError::Limit => "obsidian_unavailable",
+    }
+}
+
+#[cfg(any(test, windows))]
+fn obsidian_review_result(
+    result: Result<Option<native_review::NativeApproval>, native_review::ReviewError>,
+) -> Result<native_review::NativeApproval, String> {
+    result
+        .map_err(obsidian_review_error)?
+        .ok_or_else(|| "cancelled".to_owned())
+}
+
 #[cfg(windows)]
 async fn obsidian_confirm(
     hwnd: usize,
@@ -527,9 +555,7 @@ async fn obsidian_confirm(
     let worker_lease = guard.worker_lease();
     tauri::async_runtime::spawn_blocking(move || {
         let _worker_lease = worker_lease;
-        native_review::confirm_owned(&document, hwnd)
-            .map_err(|_| "obsidian_unavailable".to_owned())?
-            .ok_or_else(|| "cancelled".to_owned())
+        obsidian_review_result(native_review::confirm_owned(&document, hwnd))
     })
     .await
     .map_err(|_| "obsidian_unavailable".to_owned())?
@@ -542,6 +568,7 @@ async fn create_obsidian_topic(
     input: obsidian::CreateTopic,
 ) -> Result<obsidian::RelativePath, String> {
     trusted(&window)?;
+    host.vault_form_privacy.require()?;
     #[cfg(windows)]
     {
         let guard = host.enter_native_dialog()?;
@@ -568,6 +595,7 @@ async fn create_obsidian_note(
     input: obsidian::CreateNote,
 ) -> Result<obsidian::RelativePath, String> {
     trusted(&window)?;
+    host.vault_form_privacy.require()?;
     #[cfg(windows)]
     {
         let guard = host.enter_native_dialog()?;
@@ -580,8 +608,13 @@ async fn create_obsidian_note(
         // A previous cancelled waiter can never publish its pending proposal.
         host.obsidian.discard_note();
         let candidate = host.obsidian.prepare_note(&input, local_data)?;
-        let document =
-            ReviewDocument::proposal(&candidate.diff).map_err(|_| "obsidian_unavailable")?;
+        let document = match candidate.new_file_review_document() {
+            Ok(document) => document,
+            Err(err) => {
+                host.obsidian.discard_note();
+                return Err(obsidian_review_error(err).into());
+            }
+        };
         let approval = match obsidian_confirm(hwnd, document, &guard).await {
             Ok(approval) => approval,
             Err(err) => {
@@ -2123,6 +2156,7 @@ pub fn run() {
             app.state::<render_trace::RenderTrace>()
                 .native(render_trace::NativePhase::ParentCreated);
             webview_render_observer::attach(&window);
+            let vault_form_privacy = webview_vault_privacy::VaultFormPrivacy::attach(&window);
             gate.start_monitor(window);
             // Existing local-data base only; PrivateStore creates its own fixed
             // protected child. Never reset/repair an unavailable existing store.
@@ -2177,6 +2211,7 @@ pub fn run() {
                 ),
                 github: Mutex::new(github),
                 obsidian: obsidian::Vault::default(),
+                vault_form_privacy,
                 sessions: Mutex::new(SessionState::default()),
                 attachments: Mutex::new(AttachmentRegistry::default()),
                 persistent: Mutex::new(persistence),
@@ -2299,6 +2334,29 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn obsidian_distinguishes_expiry_cancel_and_native_failure() {
+        use native_review::ReviewError;
+        for (outcome, code) in [
+            (Ok(None), "cancelled"),
+            (Err(ReviewError::Cancelled), "cancelled"),
+            (Err(ReviewError::Expired), "obsidian_review_expired"),
+            (Err(ReviewError::Unavailable), "obsidian_unavailable"),
+            (Err(ReviewError::DisplayFailed), "obsidian_unavailable"),
+            (Err(ReviewError::Invalid), "obsidian_unavailable"),
+            (Err(ReviewError::Limit), "obsidian_unavailable"),
+        ] {
+            assert_eq!(obsidian_review_result(outcome).err().as_deref(), Some(code));
+        }
+        assert!(
+            obsidian_review_result(Ok(Some(native_review::NativeApproval::for_fixture(
+                "matching"
+            ))))
+            .is_ok()
+        );
+    }
+
     #[test]
     fn credential_status_distinguishes_absence_store_failure_and_rejected_proof() {
         let unexpected = |_: &str| panic!("no key to validate");
@@ -2404,6 +2462,7 @@ mod tests {
             projects: Mutex::new(Err(StoreError::Unavailable)),
             github: Mutex::new(github_host::GithubHost::default()),
             obsidian: obsidian::Vault::default(),
+            vault_form_privacy: webview_vault_privacy::VaultFormPrivacy::default(),
             sessions: Mutex::new(SessionState::default()),
             attachments: Mutex::new(AttachmentRegistry::default()),
             persistent: Mutex::new(Err(StoreError::Unavailable)),

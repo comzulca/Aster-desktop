@@ -21,6 +21,42 @@ The release archive, model and licenses have separate upstream identities in [th
 
 A Linux frontend build is not a Windows native/package result. Keep Windows, GPU and security settings unchanged. Do not use protection exclusions or a failed local compiler result as a reason to bypass a gate.
 
+## Windows setup prerequisite
+
+Aster's x64 NSIS package is a current-user installer that requires an existing,
+working Microsoft Edge WebView2 **Evergreen x64 Runtime**. It neither downloads
+nor redistributes a runtime, attempts an updater/elevation, nor accepts a Fixed
+Version or preview-browser configuration as its setup prerequisite. Install or
+repair the [official Evergreen runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download-section)
+for the same Windows account first. In a disconnected Sandbox, stage the
+Microsoft-signed Evergreen Standalone x64 package and verify it before running
+it. If Microsoft installation fails, stop and retain its evidence; do not
+weaken Windows protections. The process-scoped Fixed Version experiment in the
+2026-11-28 QA report does not qualify an offline production package.
+
+Before any maintenance page or installation, setup runs a time-bounded native
+readiness check using a copy of its exact app executable and a new installer-
+owned temporary WebView profile. It checks the Evergreen registration and
+creates and closes an invisible controller without opening the Aster profile,
+loading its UI, or calling any AI provider. It verifies the child process
+uses a standard Evergreen installation path and checks that WebView2 exposes
+and enforces the disabled autofill and password-autosave settings. It does not
+bypass enterprise WebView2 profile overrides to qualify a different runtime. Missing registration exits setup
+with status 10; a registered but unusable prerequisite exits with status 11.
+Both exits also apply to silent setup; none produces a successful install,
+launches Aster or removes an existing installation. This check is distinct
+from normal Aster startup and does not assert that every later launch will
+succeed.
+
+The small change to the [vendored NSIS template](../src-tauri/windows/installer.nsi)
+calls the prerequisite in `.onInit`. Tauri's generic pre-install hook runs
+after an earlier maintenance page that can remove an old installation. The
+reference is [Tauri CLI 2.12.6, source 9319e539](https://github.com/tauri-apps/tauri/blob/9319e539f34237035cb4693bed9246660bc0a926/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi)
+(Tauri Contributors, licensed under [Apache-2.0](../LICENSE) for this reuse).
+Its original SHA-256 and the only permitted local delta are checked by
+[`test_webview2_prerequisite.py`](../scripts/ci/test_webview2_prerequisite.py).
+An upgrade of the Tauri CLI requires a reviewed rebase of that template.
+
 ## Frontend maintenance cohort
 
 Use the declared Node and pnpm versions with the frozen lockfile. The frontend resolves Tauri API 2.12.5, Tauri CLI 2.12.6, user-event 14.6.13, jsdom 31.0.1, Vitest 5.1.1 and Vite 8.3.8.

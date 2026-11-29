@@ -2,11 +2,11 @@
 //! Only an OS-picked root enters state. All authority is session-local.
 
 #[cfg(windows)]
-use super::{join_relative, windows_fs};
+use super::{join_relative, windows_fs, GRANT_LIFETIME};
 use super::{parse_relative_path, validate_text, Workspace, WorkspaceError};
 use serde::{Deserialize, Serialize};
 #[cfg(windows)]
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Instant};
 
 #[cfg(windows)]
 const MAX_SCAN_ENTRIES: usize = 128;
@@ -68,6 +68,7 @@ pub(crate) struct SearchResults {
 pub(crate) struct TopicCandidate {
     pub(crate) relative_path: String,
     document: serde_json::Value,
+    deadline: Instant,
     epoch: u64,
     id: windows_fs::FileIdentity,
 }
@@ -75,7 +76,7 @@ pub(crate) struct TopicCandidate {
 #[cfg(windows)]
 impl TopicCandidate {
     pub(crate) fn review_document(&self) -> Result<crate::native_review::ReviewDocument, String> {
-        crate::operation(self.document.clone())
+        Ok(crate::operation(self.document.clone())?.with_source_deadline(self.deadline))
     }
 }
 
@@ -87,6 +88,7 @@ pub(crate) fn error(error: WorkspaceError) -> String {
         WorkspaceError::TooLarge => "obsidian_limit",
         WorkspaceError::Io => "obsidian_io_error",
         WorkspaceError::AttentionRequired => "obsidian_verify_note",
+        WorkspaceError::ReviewExpired => "obsidian_review_expired",
     }
     .into()
 }
@@ -300,6 +302,8 @@ impl Vault {
             "targetPath": parent.target_path.to_str().ok_or("obsidian_invalid")?,
             "relativePath": topic,
             "scope": "One local folder only. No disclosure or provider request.",
+            "expiresAfterSeconds": GRANT_LIFETIME.as_secs(),
+            "uses": 1,
             "nonce": windows_fs::random_nonce().map_err(error)?,
             "rootEpoch": state.epoch,
             "rootIdentity": windows_fs::record_identity(root.id),
@@ -307,6 +311,7 @@ impl Vault {
         Ok(TopicCandidate {
             relative_path: topic,
             document,
+            deadline: Instant::now() + GRANT_LIFETIME,
             epoch: state.epoch,
             id: root.id,
         })
@@ -318,18 +323,28 @@ impl Vault {
         candidate: TopicCandidate,
         approval: crate::native_review::NativeApproval,
     ) -> Result<RelativePath, String> {
-        approval
-            .consume(candidate.review_document()?.binding_sha256())
-            .map_err(|_| "obsidian_conflict")?;
+        let reviewed = approval.consume(candidate.review_document()?.binding_sha256());
+
         let state = self.0.state.lock().map_err(|_| "obsidian_unavailable")?;
         let root = state.root.as_ref().ok_or("obsidian_not_selected")?;
         if root.id != candidate.id || state.epoch != candidate.epoch {
             return Err("obsidian_conflict".into());
         }
+        reviewed.map_err(|err| match err {
+            crate::native_review::ReviewError::Expired => "obsidian_review_expired",
+            crate::native_review::ReviewError::Cancelled => "cancelled",
+            _ => "obsidian_conflict",
+        })?;
+        if candidate.deadline <= Instant::now() {
+            return Err("obsidian_review_expired".into());
+        }
         let pinned =
             windows_fs::pin_creation_parent(root, std::slice::from_ref(&candidate.relative_path))
                 .map_err(error)?;
         windows_fs::require_absent(&pinned.target_path).map_err(error)?;
+        if candidate.deadline <= Instant::now() {
+            return Err("obsidian_review_expired".into());
+        }
         // create_dir does not replace an existing namespace entry even if
         // another process creates it after require_absent.
         std::fs::create_dir(&pinned.target_path).map_err(|err| {
@@ -655,6 +670,144 @@ mod tests {
             "# Exact note"
         );
         state.clear().unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_fixture_deadlines_do_not_renew_and_refusals_leave_no_vault_changes() {
+        use crate::native_review::NativeApproval;
+        use std::time::Duration;
+
+        let fixture = VaultFixture::new();
+        let state = &fixture.state;
+        let root = &fixture.vault;
+        std::fs::create_dir(root.join("Python")).unwrap();
+        let note_intent = CreateNote {
+            topic: "Python".into(),
+            title: "Expiry".into(),
+            content: "Synthetic content.".into(),
+        };
+        let note = state
+            .prepare_note(&note_intent, fixture.app.clone())
+            .unwrap();
+        let note_deadline = state.0.state.lock().unwrap().creations[&note.proposal_id].deadline;
+        let note_document = note.new_file_review_document().unwrap();
+        assert_eq!(
+            note_document.effective_deadline(note_deadline - Duration::from_millis(1)),
+            note_deadline
+        );
+        assert_eq!(
+            note_document.effective_deadline(note_deadline),
+            note_deadline
+        );
+        assert_eq!(
+            state
+                .create_note(
+                    note.clone(),
+                    NativeApproval::for_fixture_with_deadline(
+                        note_document.binding_sha256(),
+                        Instant::now()
+                    )
+                )
+                .err()
+                .as_deref(),
+            Some("obsidian_review_expired")
+        );
+        assert!(state
+            .create_note(
+                note,
+                NativeApproval::for_fixture(note_document.binding_sha256())
+            )
+            .is_err());
+        assert!(!root.join("Python/Expiry.md").exists());
+
+        let mut topic = state
+            .prepare_topic(CreateTopic {
+                topic: "Expiry".into(),
+            })
+            .unwrap();
+        let topic_document = topic.review_document().unwrap();
+        assert_eq!(
+            topic_document.effective_deadline(topic.deadline - Duration::from_millis(1)),
+            topic.deadline
+        );
+        topic.deadline = Instant::now();
+        assert_eq!(
+            state
+                .create_topic(
+                    topic,
+                    NativeApproval::for_fixture(topic_document.binding_sha256())
+                )
+                .err()
+                .as_deref(),
+            Some("obsidian_review_expired")
+        );
+        assert!(!root.join("Expiry").exists());
+        let fresh = state
+            .prepare_note(&note_intent, fixture.app.clone())
+            .unwrap();
+        let review = fresh.new_file_review_document().unwrap();
+        let approval = NativeApproval::for_fixture(review.binding_sha256());
+        assert_eq!(
+            state.create_note(fresh, approval).unwrap().relative_path,
+            "Python/Expiry.md"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("Python/Expiry.md")).unwrap(),
+            "Synthetic content."
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_fixture_replacement_revokes_pending_note_and_preserves_both_vaults() {
+        use crate::native_review::{NativeApproval, ReviewDocument};
+
+        let fixture = VaultFixture::new();
+        let separate = fixture.base.join("Separate Vault");
+        std::fs::create_dir(fixture.vault.join("Python")).unwrap();
+        std::fs::create_dir_all(separate.join("Python")).unwrap();
+        let original = fixture.vault.join("Python/Original.md");
+        std::fs::write(&original, "Original synthetic note").unwrap();
+        let state = &fixture.state;
+        let pending = state
+            .prepare_note(
+                &CreateNote {
+                    topic: "Python".into(),
+                    title: "Cancelled Create".into(),
+                    content: "Synthetic title and body from Vault A.".into(),
+                },
+                fixture.app.clone(),
+            )
+            .unwrap();
+        let review = ReviewDocument::proposal(&pending.diff).unwrap();
+        let approval = NativeApproval::for_fixture(review.binding_sha256());
+
+        assert!(!state.clear().unwrap().selected);
+        assert!(
+            state
+                .select(separate.clone(), fixture.app.clone())
+                .unwrap()
+                .selected
+        );
+        assert!(state.create_note(pending, approval).is_err());
+        assert!(state
+            .search(Search {
+                topic: "Python".into(),
+                query: "Original".into()
+            })
+            .unwrap()
+            .notes
+            .is_empty());
+        assert!(!fixture.vault.join("Python/Cancelled Create.md").exists());
+        assert_eq!(
+            std::fs::read_dir(separate.join("Python")).unwrap().count(),
+            0
+        );
+        assert_eq!(
+            std::fs::read_to_string(original).unwrap(),
+            "Original synthetic note"
+        );
     }
 
     #[test]

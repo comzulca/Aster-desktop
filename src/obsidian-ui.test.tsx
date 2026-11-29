@@ -58,6 +58,94 @@ describe('Aster_obsidian manual vault', () => {
     expect(screen.getByText('Selected vault: Vault')).toBeTruthy();
   });
 
+  it('does not offer an editable vault when native form privacy is unavailable', async () => {
+    const host = bridge();
+    host.getObsidianStatus.mockRejectedValueOnce('obsidian_privacy_unavailable');
+    render(<VaultSettings bridge={host} locked={false}/>);
+    await screen.findByText(/could not verify that WebView2 form suggestions are disabled/);
+    expect(button('Choose vault in Windows').disabled).toBe(true);
+    fireEvent.click(button('Choose vault in Windows'));
+    expect(host.selectObsidianVault).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('New note title (without .md)')).toBeNull();
+    fireEvent.click(button('Disconnect vault'));
+    await screen.findByText('No vault is connected.');
+    expect(host.clearObsidianVault).toHaveBeenCalledTimes(1);
+    expect(button('Choose vault in Windows').disabled).toBe(true);
+  });
+
+  it.each(['note', 'topic'] as const)('reports an expired %s review without granting a retry or clearing the vault', async kind => {
+    const host = await openVault();
+    const operation = kind === 'note' ? host.createObsidianNote : host.createObsidianTopic;
+    operation.mockRejectedValueOnce('obsidian_review_expired');
+    if (kind === 'note') {
+      fireEvent.change(screen.getByLabelText('New note title (without .md)'), { target: { value: 'New' } });
+      fireEvent.change(screen.getByLabelText('New note contents'), { target: { value: 'Synthetic review' } });
+    }
+    const name = 'Review new ' + kind + ' in Windows';
+    fireEvent.click(button(name));
+    const notice = 'The review expired. No change was made. Open a new review to try again.';
+    await screen.findByText(notice);
+    expect(screen.getByRole('status').textContent).toBe(notice);
+    expect(screen.getByText('Selected vault: Vault')).toBeTruthy();
+    expect((screen.getByLabelText('Topic folder') as HTMLInputElement).value).toBe('Python');
+    if (kind === 'note') {
+      expect((screen.getByLabelText('New note title (without .md)') as HTMLInputElement).value).toBe('New');
+    }
+    expect(screen.queryByText(/^(Saved locally|Created local topic):/)).toBeNull();
+    expect(operation).toHaveBeenCalledTimes(1);
+    expect(button(name).disabled).toBe(false);
+    fireEvent.click(button('Find local notes'));
+    await screen.findByRole('button', { name: 'View Python/Atlas.md in Windows' });
+    expect(operation).toHaveBeenCalledTimes(1);
+    fireEvent.click(button(name));
+    await screen.findByText(kind === 'note' ? 'Saved locally: Python/New.md' : 'Created local topic: Python');
+    expect(operation).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets the user revoke an existing vault even after form privacy is denied', async () => {
+    const host = await openVault();
+    host.listObsidianNotes.mockRejectedValueOnce('obsidian_privacy_unavailable');
+    fireEvent.change(screen.getByLabelText('New note title (without .md)'), { target: { value: 'Local draft' } });
+    fireEvent.click(button('Find local notes'));
+    await screen.findByText(/could not verify that WebView2 form suggestions are disabled/);
+    expect(screen.queryByLabelText('New note title (without .md)')).toBeNull();
+    expect(button('Choose vault in Windows').disabled).toBe(true);
+    expect(button('Disconnect vault').disabled).toBe(false);
+    host.clearObsidianVault.mockRejectedValueOnce('obsidian_unavailable');
+    fireEvent.click(button('Disconnect vault'));
+    await screen.findByText(/Aster_obsidian is unavailable in this host/);
+    expect(screen.queryByLabelText('New note title (without .md)')).toBeNull();
+    expect(button('Disconnect vault').disabled).toBe(false);
+    fireEvent.click(button('Disconnect vault'));
+    await screen.findByText('No vault is connected.');
+    expect(host.clearObsidianVault).toHaveBeenCalledTimes(2);
+    expect(button('Choose vault in Windows').disabled).toBe(true);
+  });
+
+  it('disables HTML autofill and discards a cancelled draft on disconnect and replacement', async () => {
+    const host = await openVault();
+    const title = screen.getByLabelText('New note title (without .md)');
+    expect(title.closest('form')?.getAttribute('autocomplete')).toBe('off');
+    for (const label of ['Topic folder', 'Filter note titles (optional)', 'New note title (without .md)', 'New note contents']) {
+      expect(screen.getByLabelText(label).getAttribute('autocomplete')).toBe('off');
+    }
+    host.createObsidianNote.mockRejectedValueOnce('cancelled');
+    fireEvent.change(title, { target: { value: 'Cancelled Create' } });
+    fireEvent.change(screen.getByLabelText('New note contents'), { target: { value: 'Synthetic vault A' } });
+    fireEvent.click(button('Review new note in Windows'));
+    await screen.findByText('No change was made.');
+    fireEvent.click(button('Disconnect vault'));
+    await screen.findByText('No vault is connected.');
+    host.selectObsidianVault.mockResolvedValueOnce({ selected: true, label: 'Separate Vault' });
+    fireEvent.click(button('Choose vault in Windows'));
+    await screen.findByText('Selected vault: Separate Vault');
+    expect((screen.getByLabelText('New note title (without .md)') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('New note contents') as HTMLTextAreaElement).value).toBe('');
+    expect((screen.getByLabelText('Topic folder') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('Filter note titles (optional)') as HTMLInputElement).value).toBe('');
+    expect(host.createObsidianNote).toHaveBeenCalledTimes(1);
+  });
+
   it('qualifies an empty result when the host stopped before checking the whole topic', async () => {
     const host = await openVault();
     host.listObsidianNotes.mockResolvedValueOnce({ notes: [], limited: true });
