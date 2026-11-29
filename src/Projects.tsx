@@ -139,8 +139,16 @@ export function Projects({ bridge, ready, disabled, conversationId, children }: 
         setNotice(destination ? 'Conversation assigned to project.' : 'Conversation moved out of the project.');
       }
       setSnapshot(updated); closePanel();
-    } catch {
+    } catch (error) {
       if (generation.current === token) {
+        if (error === 'project_assignment_capacity') {
+          setIssue('There is no available project assignment slot. Existing assignments were not changed.');
+          return;
+        }
+        if (error === 'project_journal_capacity') {
+          setIssue('The Projects journal has reached its write limit. Existing assignments were not changed.');
+          return;
+        }
         setIssue('The project change could not be verified. Refresh the catalogue before trying again.');
         try {
           const current = checkedSnapshot(await bridge.listProjects?.());
