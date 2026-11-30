@@ -1,5 +1,21 @@
 # Current engineering status
 
+## 30 November 2026: v0.2.5.2 engineering build
+
+[PR #108](https://github.com/comzulca/Aster-desktop/pull/108) merged at [`d8c05e333f3aecd0ee564a6aca78ddb44b42bb12`](https://github.com/comzulca/Aster-desktop/commit/d8c05e333f3aecd0ee564a6aca78ddb44b42bb12). The build retains IPC 6 and financial policy 4. **Refresh Projects** reads the catalogue without replaying a creation or assignment. **About Aster** shows the version, build type and complete source commit. The engineering package uses `0.2.5+2` for Windows product version `0.2.5.2`; the stable release lifecycle still uses base version `0.2.5`. There is no live context compaction or stable publication in this build.
+
+The distinct [main run 46346065903, attempt 1](https://github.com/comzulca/Aster-desktop/actions/runs/46346065903) passed all five jobs: 276 frontend tests, 488 default Rust tests (four excluded from that invocation), and the separately executed Windows DPAPI Projects/history replay. The [Windows evidence](https://github.com/comzulca/Aster-desktop/actions/runs/46346065903/artifacts/15345210064) includes the source-bound result. It does not qualify the installed UI. The [first PR attempt](https://github.com/comzulca/Aster-desktop/actions/runs/46320673460/attempts/1) failed in the existing PDF test with OLE HRESULT `0x80080008`; the [same PR revision on attempt 2](https://github.com/comzulca/Aster-desktop/actions/runs/46320673460/attempts/2) and the separate main run passed. The cause remains unconfirmed. A subsequent local review ran 279 frontend tests (276 tracked plus three temporary synthetic cases), TypeScript and Vite, without a source change.
+
+| Reviewed artifact | Value |
+| --- | --- |
+| Windows x64 installer ZIP | [GitHub Actions artifact 15344737714](https://github.com/comzulca/Aster-desktop/actions/runs/46346065903/artifacts/15344737714), expires 14 December 2026 at 03:37:15 UTC |
+| ZIP SHA-256 | `53564e828117fd8fc80be13d3347047f935cf13d8827f1d255af29d00695dcd1` |
+| Installer filename | `Aster Desktop_0.2.5+2_x64-setup.exe`; byte-identical alias `Aster_0.2.5.2_x64-setup.exe` |
+| Extracted EXE | 89,849,015 bytes; Authenticode `NotSigned` |
+| EXE SHA-256 | `a282ed6335ce99b6281c12e9afd3e6818c1a562c44a78991770270770c811b31` |
+
+The ZIP and extracted executable were independently checked without running Setup. The [installed Windows checklist](qa/V0252-WINDOWS-PERSISTENCE-ACCEPTANCE.md) remains pending. Accept the installed build separately from the hosted checks; do not disable Windows protections or treat this artifact as a release. The [follow-up to the four residual findings](qa/RESIDUAL-BEHAVIOR-20261129.md#follow-up--30-november-2026) identifies their respective fixes.
+
 ## 29 November 2026: Windows security fixes and residual review
 
 [PR #103](https://github.com/comzulca/Aster-desktop/pull/103) reached main at

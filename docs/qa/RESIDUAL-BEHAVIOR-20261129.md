@@ -39,3 +39,8 @@ positively seeded vault suggestions, physical mic acceptance and live provider
 acceptance were not run in this review. SmartScreen blocked a prior unsigned
 candidate before its Setup code ran. This is not a claim of complete audit,
 security certification or release readiness.
+
+
+## Follow-up — 30 November 2026
+
+This remains the record of the original findings. A25-01 and A25-02 were addressed in [PR #106](https://github.com/comzulca/Aster-desktop/pull/106), A25-03 in [PR #105](https://github.com/comzulca/Aster-desktop/pull/105), and A25-04 in [PR #107](https://github.com/comzulca/Aster-desktop/pull/107). [PR #108](https://github.com/comzulca/Aster-desktop/pull/108) added a read-only catalogue refresh and made the isolated Windows DPAPI fixture a CI gate. See the [v0.2.5.2 evidence](../ENGINEERING-STATUS.md#30-november-2026-v0252-engineering-build) for the exact build and the [installed validation checklist](V0252-WINDOWS-PERSISTENCE-ACCEPTANCE.md) for what is still pending.

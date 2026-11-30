@@ -1,4 +1,4 @@
-# Set up and use Aster v0.2.5.2 engineering candidate
+# Set up and use Aster v0.2.5.2 engineering build
 
 This guide covers 0.2.5.2 engineering source including the dictation and credential fixes in [PR #87](https://github.com/comzulca/Aster-desktop/pull/87) and the Windows version lifecycle in [PR #90](https://github.com/comzulca/Aster-desktop/pull/90). A previously installed v0.2.5 build may not include these changes. See the [dictation specification](specs/SPEC-0009.md).
 
@@ -19,11 +19,7 @@ Windows desktop microphone access and the x64 Microsoft Visual C++ runtime, incl
 
 For normal use, close Aster and obtain the current stable Windows x64
 installer from [GitHub Releases](https://github.com/comzulca/Aster-desktop/releases).
-The v0.2.5.2 candidate uses package metadata `0.2.5+2` and Windows product version `0.2.5.2`. It is not a stable release; verify its build source and checksum separately. For manual testing of the previous v0.2.5.1 or an engineering replacement for the old fixed
-cutoff, use the [verified main engineering build and its hash](ENGINEERING-STATUS.md#29-november-2026-windows-security-fixes-and-residual-review).
-That build is unsigned and is not a stable release. The hash is for the
-extracted executable, not the GitHub ZIP; renaming that executable does not
-change the hash. If SmartScreen stops it before Setup opens, retain the exact
+For manual testing, use the [verified v0.2.5.2 engineering build and checksums](ENGINEERING-STATUS.md#30-november-2026-v0252-engineering-build). Its package metadata is `0.2.5+2` and its numeric Windows product version is `0.2.5.2`. It is unsigned and is not a stable release. Verify the GitHub ZIP and the extracted executable against their separate checksums; renaming the verified executable does not change its hash. If SmartScreen stops it before Setup opens, retain the exact
 notice and leave Windows protections unchanged. If Setup opens and offers
 **Add/Reinstall components** for the same version, use it to reinstall without
 a separate uninstall. Reopen Aster after successful setup.
@@ -87,7 +83,7 @@ Use the **+** beside **Projects** to create a local project. Use the project con
 
 Open **Settings → Aster_obsidian** and choose one local Markdown folder in the native Windows picker. Reconnect the folder after restarting Aster; the notes remain on disk. Enter a topic (for example, `Python`) and optionally filter note titles. A lookup checks up to 128 directory entries in one topic and displays up to three matching Markdown notes. If the lookup reaches its scan limit, an empty result covers only the entries checked. A narrower title filter can help when more than three checked entries match, but it cannot extend the 128-entry scan. Split a large topic into smaller folders if you need complete coverage. Opening a result shows the note in a separate native viewer. Use the topic or note creation buttons to review the exact local change before confirming. An expired review makes no change, leaves the vault connected, and requires opening a fresh review to try again. If Aster cannot verify that WebView2 form suggestions are disabled, lookup and editing are unavailable; disconnect remains available to revoke the grant. Choose a vault, topic and note name without credential-related prefixes such as `access_token`. An existing note is never overwritten by the creation route. The folder is ordinary Markdown; Obsidian is optional. These notes are not encrypted or synced by Aster. For private notes, use a folder with suitable Windows access controls that is not already synced by another app; do not store credentials.
 
-Importing the `Aster_obsidian` skill package still adds instructions only. This preparation does not automatically retrieve notes for a conversation, send note contents to Meta, or let Aster edit an existing note. The 0.2.5.1 engineering source includes this workflow. Installed Windows acceptance is tracked separately.
+Importing the `Aster_obsidian` skill package still adds instructions only. This preparation does not automatically retrieve notes for a conversation, send note contents to Meta, or let Aster edit an existing note. The v0.2.5.2 engineering build retains this workflow. See the [installed Windows acceptance checklist](qa/V0252-WINDOWS-PERSISTENCE-ACCEPTANCE.md) for the separate Projects and history checks.
 
 For the built-in connector, use **Customize → Plugins → GitHub**, enable its catalogue preference, then start the explicit dedicated-App connection flow. Aster's own account/repository confirmations and credentials are separate from Codex's connection. Reconnect explicitly after expiry/restart; automatic token rotation/account restoration is unavailable. GitHub authentication/read sources are implemented, but actual live connection is not established by hosted fixtures. Editing the file path or branch clears the previous result without contacting GitHub. Choose **Read file locally** to request the new file. A verified result shows the path, branch, and blob SHA from its read receipt, separately from the editable fields. Runtime file changes, issues, PR creation and merging remain unavailable (`mutationsAvailable=false`). The [registration guide](setup/GITHUB-APP-V024.md) distinguishes historical owner decisions from current unverified account state.
 

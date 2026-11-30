@@ -72,3 +72,8 @@ Enter **PASS**, **FAIL**, **BLOCKED**, or **NOT RUN** for each manual scenario
 and attach only synthetic screenshots or privacy-safe notes. Preserve failures
 and blocked checks, including security warnings; do not mark acceptance PASS
 based on the source tests or installer creation alone.
+
+
+## Observed engineering baseline
+
+[Main run 46346065903](https://github.com/comzulca/Aster-desktop/actions/runs/46346065903), attempt 1, executed and passed the isolated DPAPI fixture at `d8c05e333f3aecd0ee564a6aca78ddb44b42bb12`, including the History assertions. See the [source-bound Windows receipt](https://github.com/comzulca/Aster-desktop/actions/runs/46346065903/artifacts/15345210064) and the [verified installer checksums](../ENGINEERING-STATUS.md#30-november-2026-v0252-engineering-build). All manual installed-app scenarios above remain **NOT RUN** on this receipt.

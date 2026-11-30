@@ -1,6 +1,6 @@
 # Source checks and Windows engineering builds
 
-For the 23 November v0.2.5 baseline, the [build and security review](qa/SECURITY-REVIEW-V025-20261123.md) records the source, run, installer hash and outstanding tests for `a8d6123`. The 0.2.5.2 engineering candidate retains IPC protocol 6 and financial policy 4. The package uses `0.2.5+2` metadata; the unsigned Windows artifact gate expects a four-part product version of `0.2.5.2`. Read [AGENTS.md](../AGENTS.md) and the [current status](ENGINEERING-STATUS.md) before changes. Resolve build inputs from the pinned declarations and frozen locks.
+For the 23 November v0.2.5 baseline, the [build and security review](qa/SECURITY-REVIEW-V025-20261123.md) records the source, run, installer hash and outstanding tests for `a8d6123`. The [verified 0.2.5.2 engineering build](ENGINEERING-STATUS.md#30-november-2026-v0252-engineering-build) retains IPC protocol 6 and financial policy 4. The package uses `0.2.5+2` metadata; the unsigned Windows artifact gate expects a four-part product version of `0.2.5.2`. Read [AGENTS.md](../AGENTS.md) and the [current status](ENGINEERING-STATUS.md) before changes. Resolve build inputs from the pinned declarations and frozen locks.
 
 ## Preparing the v0.2.5 speech resources
 
@@ -87,7 +87,7 @@ The [source guard scripts](../scripts/ci) additionally check probable secrets, v
 
 ## Mandatory hosted/package gates
 
-The exact implementation is in [ci.yml](../.github/workflows/ci.yml). Preserve all five jobs: `source-policy`, `frontend`, `codec-source-fixtures`, `windows-host` and `engineering-installer`. A documentation change still needs its own current-source checks before normal integration; an earlier green run does not qualify changed source.
+The exact implementation is in [ci.yml](../.github/workflows/ci.yml). Preserve all five jobs: `source-policy`, `frontend`, `codec-source-fixtures`, `windows-host` and `engineering-installer`. A documentation change still needs its own current-source checks before normal integration; an earlier green run does not qualify changed source. The Windows job executes an isolated DPAPI Projects/history fixture and records a source-bound result. The packaging job verifies the build type and exact checkout commit embedded in the renderer and binds them to the installer manifest. Neither check replaces [installed Windows acceptance](qa/V0252-WINDOWS-PERSISTENCE-ACCEPTANCE.md).
 
 The workflow generates target-filtered Cargo metadata, schema-2 third-party notices, licence inventories and frontend/Rust SBOM evidence before packaging. It requires the unchanged locked inputs, the original twelve resources plus the pinned speech assets, including their licenses, complete Windows Rust suite, strict Clippy and advisory checks. The default suite excludes two native Credential Manager cases; the workflow separately executes the exact two authorised disposable cases and records their scope.
 
