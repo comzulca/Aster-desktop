@@ -45,6 +45,7 @@ export function Projects({ bridge, ready, disabled, conversationId, children }: 
   children(projectConversationIds?: ReadonlySet<string>, catalogueEmpty?: boolean): ReactNode;
 }) {
   const [snapshot, setSnapshot] = useState<ProjectSnapshot>();
+  const [stale, setStale] = useState(false);
   const [expanded, setExpanded] = useState(true);
   const [panel, setPanel] = useState<'create' | 'manage'>();
   const [selected, setSelected] = useState<string>();
@@ -72,6 +73,7 @@ export function Projects({ bridge, ready, disabled, conversationId, children }: 
 
   useEffect(() => {
     const revision = ++generation.current;
+    setStale(false);
     if (!canList || !bridge.listProjects) {
       setSnapshot(undefined);
       setPanel(undefined);
@@ -122,19 +124,24 @@ export function Projects({ bridge, ready, disabled, conversationId, children }: 
       const current = checkedSnapshot(await bridge.listProjects());
       if (generation.current !== token) return;
       setSnapshot(current);
+      setStale(false);
       setIssue('');
       setNotice('Projects refreshed.');
     } catch {
       if (generation.current !== token) return;
-      setSnapshot(undefined); setPanel(undefined);
-      setIssue('Projects could not be refreshed. Select Refresh Projects to try again.');
+      // A failed read is not proof that the selected project is gone.
+      // Keep the last validated display, but never use it for a write.
+      setStale(true);
+      setIssue(snapshot
+        ? 'Projects could not be refreshed. The last verified view is out of date. Select Refresh Projects to try again.'
+        : 'Projects could not be refreshed. Select Refresh Projects to try again.');
     } finally {
       busy.current = false; setPending(false);
     }
   }
   async function write(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!panel || !snapshot || disabled || busy.current) return;
+    if (!panel || !snapshot || stale || disabled || busy.current) return;
     const proposed = name.trim();
     if (panel === 'create' && (!bridge.createProject || !validName(proposed))) return;
     if (panel === 'manage' && (!bridge.assignConversationProject || !conversationId || destination === assigned ||
@@ -160,7 +167,7 @@ export function Projects({ bridge, ready, disabled, conversationId, children }: 
         if ((updated.assignments[conversationId!] ?? '') !== destination) throw new Error('project_catalogue_invalid');
         setNotice(destination ? 'Conversation assigned to project.' : 'Conversation moved out of the project.');
       }
-      setSnapshot(updated); closePanel();
+      setSnapshot(updated); setStale(false); closePanel();
     } catch (error) {
       if (generation.current === token) {
         if (error === 'project_assignment_capacity') {
@@ -176,12 +183,14 @@ export function Projects({ bridge, ready, disabled, conversationId, children }: 
           const current = checkedSnapshot(await bridge.listProjects?.());
           if (generation.current === token) {
             setSnapshot(current);
+            setStale(false);
             setIssue('The project change could not be verified. Check the refreshed catalogue before making another change.');
           }
         } catch {
           if (generation.current === token) {
-            setSnapshot(undefined); setPanel(undefined);
-            setIssue('The project change could not be verified. Select Refresh Projects before making another change.');
+            setStale(true);
+            setPanel(undefined);
+            setIssue('The project change could not be verified. The last verified view is out of date. Select Refresh Projects before making another change.');
           }
         }
       }
@@ -196,23 +205,23 @@ export function Projects({ bridge, ready, disabled, conversationId, children }: 
         <button ref={toggle} type="button" className="projects-toggle" aria-expanded={expanded} aria-controls={id}
           onClick={() => setExpanded(value => !value)} disabled={disabled || pending}>Projects<span className={!expanded ? 'projects-chevron-collapsed' : ''}><ProjectGlyph symbol="chevron"/></span></button>
         <button ref={manage} type="button" className="icon-button project-icon" aria-label="Manage project assignment" title="Manage project assignment"
-          aria-expanded={panel === 'manage'} disabled={disabled || pending || !snapshot?.projects.length || !bridge.assignConversationProject}
+          aria-expanded={panel === 'manage'} disabled={disabled || pending || stale || !snapshot?.projects.length || !bridge.assignConversationProject}
           onClick={() => openPanel('manage')}><ProjectGlyph symbol="sliders"/></button>
         <button ref={plus} type="button" className="icon-button project-icon" aria-label="Create project" title="Create project"
-          aria-expanded={panel === 'create'} disabled={disabled || pending || !snapshot || snapshot.projects.length >= 64 || !bridge.createProject}
+          aria-expanded={panel === 'create'} disabled={disabled || pending || stale || !snapshot || snapshot.projects.length >= 64 || !bridge.createProject}
           onClick={() => openPanel('create')}><ProjectGlyph symbol="plus"/></button>
       </div>
       {panel && <form className="projects-form" aria-label={panel === 'create' ? 'New project' : 'Project assignment'} onSubmit={event => void write(event)}
         onKeyDown={event => { if (event.key === 'Escape' && !busy.current) { event.preventDefault(); event.stopPropagation(); closePanel(); } }}>
-        {panel === 'create' ? <label>Project name<input ref={nameField} value={name} maxLength={160} disabled={disabled || pending}
+        {panel === 'create' ? <label>Project name<input ref={nameField} value={name} maxLength={160} disabled={disabled || pending || stale}
           onChange={event => { setName(event.target.value); setIssue(''); }}/></label>
-          : conversationId ? <label>Project for this conversation<select ref={targetField} value={destination} disabled={disabled || pending}
+          : conversationId ? <label>Project for this conversation<select ref={targetField} value={destination} disabled={disabled || pending || stale}
             onChange={event => setDestination(event.target.value)}><option value="">No project</option>
             {snapshot?.projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
           : <p>Open or start a saved conversation to assign it to a project.</p>}
         <div className="projects-form-actions">
           <button type="button" className="secondary-action" onClick={closePanel} disabled={pending}>Cancel</button>
-          <button type="submit" className="primary-action" disabled={disabled || pending || (panel === 'create' ? !validName(name.trim()) : !conversationId || destination === assigned)}>
+          <button type="submit" className="primary-action" disabled={disabled || pending || stale || (panel === 'create' ? !validName(name.trim()) : !conversationId || destination === assigned)}>
             {panel === 'create' ? 'Create' : 'Save assignment'}
           </button>
         </div>

@@ -130,10 +130,36 @@ struct Evidence {
     available_at: u64,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum CheckOutcome {
+    #[default]
+    NotChecked,
+    NoNewerInstaller,
+    NewerInstallerObserved,
+    Unavailable,
+}
+
+/// A copy of validated local state. Reading it never starts a release lookup.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReleaseCheckStatus {
+    protocol_version: u8,
+    latest_check: CheckOutcome,
+    deadline_unix: Option<u64>,
+}
+
 #[derive(Default)]
 struct State {
     store: Option<PrivateStore>,
     evidence: Option<Evidence>,
+    latest_check: CheckOutcome,
+}
+
+impl State {
+    fn deadline(&self) -> Option<u64> {
+        self.evidence?.available_at.checked_add(GRACE)
+    }
 }
 
 #[derive(Clone, Default)]
@@ -162,11 +188,18 @@ impl Lifecycle {
         Ok(Self(Arc::new(Mutex::new(State {
             store: Some(store),
             evidence,
+            latest_check: CheckOutcome::NotChecked,
         }))))
     }
 
-    fn observe(&self, evidence: Evidence) {
+    fn record_check(&self, result: Result<Option<Evidence>, ()>) {
         let Ok(mut state) = self.0.lock() else { return };
+        state.latest_check = match result {
+            Ok(Some(_)) => CheckOutcome::NewerInstallerObserved,
+            Ok(None) => CheckOutcome::NoNewerInstaller,
+            Err(()) => CheckOutcome::Unavailable,
+        };
+        let Ok(Some(evidence)) = result else { return };
         if state
             .evidence
             .is_some_and(|previous| previous.available_at <= evidence.available_at)
@@ -185,12 +218,24 @@ impl Lifecycle {
     }
 
     pub(crate) fn deadline(&self) -> Option<u64> {
-        self.0
+        self.0.lock().ok()?.deadline()
+    }
+
+    pub(crate) fn check_status(&self) -> ReleaseCheckStatus {
+        let (latest_check, deadline_unix) = self
+            .0
             .lock()
-            .ok()?
-            .evidence?
-            .available_at
-            .checked_add(GRACE)
+            .map(|state| (state.latest_check, state.deadline()))
+            .unwrap_or((CheckOutcome::Unavailable, None));
+        ReleaseCheckStatus {
+            protocol_version: 1,
+            latest_check,
+            deadline_unix,
+        }
+    }
+
+    pub(crate) fn mark_check_unavailable(&self) {
+        self.record_check(Err(()));
     }
 
     pub(crate) fn require_current(&self, now: u64) -> Result<(), &'static str> {
@@ -203,15 +248,16 @@ impl Lifecycle {
 
     pub(crate) async fn watch(self) {
         let (Ok(installed), Ok(client)) = (installed(), client()) else {
+            self.mark_check_unavailable();
             return;
         };
         loop {
-            if let Ok(Some(available_at)) = fetch(&client, installed).await {
-                self.observe(Evidence {
+            self.record_check(fetch(&client, installed).await.map(|available| {
+                available.map(|available_at| Evidence {
                     installed,
                     available_at,
-                });
-            }
+                })
+            }));
             tokio::time::sleep(REFRESH).await;
         }
     }
@@ -280,10 +326,20 @@ async fn fetch(client: &reqwest::Client, installed: Version) -> Result<Option<u6
             earliest = Some(earliest.map_or(candidate, |prior: u64| prior.min(candidate)));
         }
         if releases.len() < PAGE_SIZE {
-            break;
+            return release_scan_outcome(earliest, true);
         }
     }
-    Ok(earliest)
+    release_scan_outcome(earliest, false)
+}
+
+fn release_scan_outcome(earliest: Option<u64>, complete: bool) -> Result<Option<u64>, ()> {
+    // Preserve a positive qualifying observation at the existing scan cap,
+    // but do not describe an incomplete empty search as a successful negative.
+    if earliest.is_some() || complete {
+        Ok(earliest)
+    } else {
+        Err(())
+    }
 }
 
 #[cfg(test)]
@@ -377,10 +433,10 @@ mod tests {
         assert_eq!(lifecycle.require_current(PUBLISHED + 100 * GRACE), Ok(()));
         let installed = installed().unwrap();
         for available_at in [PUBLISHED + 10, PUBLISHED, PUBLISHED + 1] {
-            lifecycle.observe(Evidence {
+            lifecycle.record_check(Ok(Some(Evidence {
                 installed,
                 available_at,
-            });
+            })));
         }
         let store = lifecycle.0.lock().unwrap().store.take().unwrap();
         let restored = Lifecycle::restore(store).unwrap();
@@ -392,12 +448,79 @@ mod tests {
     }
 
     #[test]
+    fn latest_lookup_is_distinct_from_saved_expiry() {
+        let lifecycle = Lifecycle::restore(PrivateStore::memory(Domain::ReleaseLifecycle)).unwrap();
+        let check = |latest_check, deadline_unix| {
+            assert_eq!(
+                lifecycle.check_status(),
+                ReleaseCheckStatus {
+                    protocol_version: 1,
+                    latest_check,
+                    deadline_unix,
+                }
+            );
+        };
+        check(CheckOutcome::NotChecked, None);
+        lifecycle.record_check(Ok(None));
+        check(CheckOutcome::NoNewerInstaller, None);
+        lifecycle.mark_check_unavailable();
+        check(CheckOutcome::Unavailable, None);
+
+        let installed = installed().unwrap();
+        let deadline = Some(PUBLISHED + GRACE);
+        for available_at in [PUBLISHED, PUBLISHED + 1] {
+            lifecycle.record_check(Ok(Some(Evidence {
+                installed,
+                available_at,
+            })));
+            check(CheckOutcome::NewerInstallerObserved, deadline);
+        }
+        lifecycle.record_check(Ok(None));
+        check(CheckOutcome::NoNewerInstaller, deadline);
+        lifecycle.mark_check_unavailable();
+        check(CheckOutcome::Unavailable, deadline);
+        assert_eq!(
+            serde_json::to_value(lifecycle.check_status()).unwrap(),
+            serde_json::json!({
+                "protocolVersion": 1,
+                "latestCheck": "unavailable",
+                "deadlineUnix": PUBLISHED + GRACE,
+            })
+        );
+        assert_eq!(
+            lifecycle.require_current(PUBLISHED + GRACE),
+            Err("aster_version_expired")
+        );
+
+        let store = lifecycle.0.lock().unwrap().store.take().unwrap();
+        let restored = Lifecycle::restore(store).unwrap();
+        assert_eq!(
+            restored.check_status(),
+            ReleaseCheckStatus {
+                protocol_version: 1,
+                latest_check: CheckOutcome::NotChecked,
+                deadline_unix: deadline,
+            }
+        );
+    }
+
+    #[test]
+    fn incomplete_scan_without_evidence_is_not_a_negative_result() {
+        assert_eq!(release_scan_outcome(None, true), Ok(None));
+        assert_eq!(release_scan_outcome(None, false), Err(()));
+        assert_eq!(
+            release_scan_outcome(Some(PUBLISHED), false),
+            Ok(Some(PUBLISHED))
+        );
+    }
+
+    #[test]
     fn evidence_for_another_installed_version_is_not_inherited() {
         let lifecycle = Lifecycle::restore(PrivateStore::memory(Domain::ReleaseLifecycle)).unwrap();
-        lifecycle.observe(Evidence {
+        lifecycle.record_check(Ok(Some(Evidence {
             installed: Version(0, 0, 0),
             available_at: PUBLISHED,
-        });
+        })));
         let store = lifecycle.0.lock().unwrap().store.take().unwrap();
         assert_eq!(Lifecycle::restore(store).unwrap().deadline(), None);
     }

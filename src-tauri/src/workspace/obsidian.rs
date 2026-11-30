@@ -163,6 +163,8 @@ impl Vault {
         }
         for protected in [
             "com.comzulca.aster-desktop-private-v1",
+            "com.comzulca.aster-desktop2-private-v1",
+            "com.comzulca.aster-desktop2-journals-v1",
             super::JOURNAL_CONTAINER,
         ] {
             let target = data.path.join(protected);

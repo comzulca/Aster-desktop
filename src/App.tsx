@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, ty
 import { nativeBridge } from './bridge';
 import { Projects } from './Projects';
 import { BuildIdentity } from './BuildIdentity';
+import { ReleaseCheckStatus } from './ReleaseCheckStatus';
 import { formatGbp, parseGbp, monthlyCapPence, percentBasisPoints, DEFAULT_FIRST_REMAINING_BPS, DEFAULT_SECOND_REMAINING_BPS, DEFAULT_UK_VAT_BPS, MAX_CONVERSATION_BYTES, MAX_MESSAGE_BYTES, MODEL_LABEL, REASONING_EFFORTS, utf8Bytes, validAttachmentSummaries, validConversation, validDeleteReceipt, validMessage, validStatus, validStreamEvent, validSummaries } from './policy';
 import { DEFAULT_MODEL, type AppStatus, type AttachmentSummary, type Bridge, type BudgetIntent, type MonthlyBudgetIntent, type Conversation, type ConversationEntry, type ConversationSummary, type DataClass, type GenerationBinding, type GenerationFinished, type ReasoningEffort, type RendererTracePhase, type WindowAction } from './types';
 import wordmark from './assets/aster-wordmark.png';
@@ -300,6 +301,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
   const activeRef = useRef<string | null>(null);
   const busyRef = useRef(false);
   const statusRef = useRef<AppStatus | null>(null);
+  const retryHostRead = useRef<() => void>(() => {});
   const conversationRef = useRef<string | null>(null);
   const dialogRef = useRef<HTMLElement>(null);
   const dialogStateRef = useRef<'settings' | 'help' | 'quit' | null>(null);
@@ -379,7 +381,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
     statusRef.current = value; setStatus(value); setHostState('ready');
     return value;
   }
-  async function refreshList(expectRemoved?: string) {
+  async function refreshList(expectRemoved?: string, publish = true) {
     const view = historyView.current;
     const value: unknown = await bridge.listConversations();
     if (view.bridge !== bridge || historyView.current !== view || !validSummaries(value) ||
@@ -388,7 +390,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
     }
     const visible = value.filter(item => !view.removed.has(item.id));
     visible.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id, 'en-GB'));
-    setSummaries(current => historyView.current === view ? visible.filter(item => !view.removed.has(item.id)) : current);
+    if (publish) setSummaries(current => historyView.current === view ? visible.filter(item => !view.removed.has(item.id)) : current);
     return visible;
   }
   async function readConversation(id: string) {
@@ -496,6 +498,8 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
     let unsubscribe: (() => void) | undefined;
     let initialised = false;
     let refreshing = false;
+    let hydrating = false;
+    let started = false;
     async function syncOnFocus() {
       if (!initialised || refreshing || isLocked() || dictating.current) return;
       const previous = statusRef.current;
@@ -505,6 +509,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
         if (disposed || isLocked() || statusRef.current !== previous) return;
         if (!validStatus(value)) throw new Error('incompatible_host');
         statusRef.current = value; setStatus(value); setHostState('ready');
+        if (previous === null) setNotice(null);
       } catch (error) {
         if (!disposed && !isLocked() && statusRef.current === previous) {
           statusRef.current = null; setStatus(null); setHostState('unavailable');
@@ -513,11 +518,16 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
       } finally { refreshing = false; }
     }
     async function initialize() {
-      markRender('hydration_started');
+      if (disposed || hydrating || refreshing) return;
+      hydrating = true;
+      const first = !started;
+      started = true;
+      if (first) markRender('hydration_started');
+      setHostState('checking');
       markBusy(true);
       try {
-        unsubscribe = await bridge.subscribe(event => {
-          if (!validStreamEvent(event)) return;
+        if (!unsubscribe) unsubscribe = await bridge.subscribe(event => {
+          if (disposed || !initialised || !validStreamEvent(event)) return;
           if (event.type === 'terminal' && !activeRef.current && generationBindings.current.get(event.requestId) === event.conversationId) {
             generationFinished({ requestId: event.requestId, conversationId: event.conversationId, terminalObserved: true }); return;
           }
@@ -547,21 +557,43 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
             .finally(() => { if (!disposed) markBusy(false); });
         });
         if (disposed) { unsubscribe(); return; }
-        const value = await refreshStatus();
+        const value: unknown = await bridge.getStatus();
         if (disposed) return;
-        if (value.historyAvailable) {
-          const list = await refreshList();
-          if (list.length) { const saved = await readConversation(list[0].id); if (!disposed) adopt(saved); }
-        }
+        if (!validStatus(value)) throw new Error('incompatible_host');
+        // Do not restore readiness until all startup reads are validated. A
+        // retry is read-only and must not replace any draft entered meanwhile.
+        const list = value.historyAvailable ? await refreshList(undefined, false) : [];
+        if (disposed) return;
+        const saved = list.length ? await readConversation(list[0].id) : null;
+        if (disposed) return;
+        setSummaries(list);
+        if (saved && !draftValue.current.length) adopt(saved);
+        statusRef.current = value; setStatus(value); setHostState('ready'); setNotice(null);
         initialised = true;
       } catch (error) {
-        if (!disposed) { discardAttachments(); statusRef.current = null; setStatus(null); setHostState('unavailable'); setNotice(safeError(error, 'The native host or its saved-history contract is unavailable or incompatible. Privileged actions are disabled.')); }
+        if (!disposed) { statusRef.current = null; setStatus(null); setHostState('unavailable'); setNotice(safeError(error, 'The native host or its saved-history contract is unavailable or incompatible. Privileged actions are disabled.')); }
       }
-      finally { if (!disposed) { markRender('hydration_finished'); markBusy(false); } }
+      finally {
+        hydrating = false;
+        if (!disposed) {
+          if (first) markRender('hydration_finished');
+          markBusy(false);
+        }
+      }
     }
+    const retry = () => {
+      if (isLocked() || dialogStateRef.current || dictating.current) return;
+      void (initialised ? syncOnFocus() : initialize());
+    };
+    retryHostRead.current = retry;
     void initialize();
     window.addEventListener('focus', syncOnFocus);
-    return () => { disposed = true; window.removeEventListener('focus', syncOnFocus); unsubscribe?.(); };
+    return () => {
+      disposed = true;
+      if (retryHostRead.current === retry) retryHostRead.current = () => {};
+      window.removeEventListener('focus', syncOnFocus);
+      unsubscribe?.();
+    };
   }, [bridge]);
   useEffect(() => {
     const boundary = status?.budget.limitReached && status.budget.monthResetsAt;
@@ -1231,6 +1263,8 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
         <p className="availability" role="status">{status?.availability === 'needs_terms' && status.credentialValidation === 'valid'
           ? <button type="button" className="availability-action" disabled={locked || Boolean(dialog)} onClick={event => { setSettingsTab('providers'); openDialog('settings', event.currentTarget); }}>{availability}</button>
           : availability}</p>
+        {hostState === 'unavailable' && !dialog && <button type="button" className="secondary-action budget-setup-action"
+          disabled={locked || speechActive} onClick={() => retryHostRead.current()}>Retry native host check</button>}
         {sendGuidance && <p id="send-prerequisite" className="composer-hint" role="status">{sendGuidance}</p>}
         {!locked && !speechActive && status?.availability === 'ready' && validMessage(draft) && !dataClass && <div className="classification-actions" role="group" aria-label="Classify this draft">
           <button type="button" disabled={Boolean(dialog)} onClick={() => setDataClass('synthetic')}>Synthetic</button>
@@ -1265,6 +1299,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
         </>}
         {helpPage === 'troubleshooting' && <><p>If the host, history or spending needs attention, read the local notice and Settings. Do not reset protected records, remove unresolved charges or repeatedly retry a failed request.</p><p>Enter a key only in the native Windows dialogue. Do not paste keys into chat or diagnostic reports. A configured key does not prove a live connection.</p><p>If Windows or security software blocks the app, retain the exact alert and seek review. Do not disable protection or add exclusions. Opening help does not submit files, logs or a Meta request.</p><p>Use Keep working to cancel quitting. If clipboard access fails, ordinary editing remains local; no alternative global reader is attempted.</p></>}
         {helpPage === 'status' && <><p>Native host: {hostState === 'ready' ? 'Available; protocol 6.' : 'Unavailable or not yet verified.'}</p><p>Live inference, billing and capacity: unverified. No request or probe is made by this view.</p><p>Credential: {status?.configured ? 'Configured; bytes are not available here.' : 'Not configured or unavailable.'}</p><p>Authentication: {credentialGuidance}</p><p>Saved history: {status?.historyAvailable ? 'Available for this Windows account.' : 'Unavailable or unverified.'}</p><p>Contributor eligibility: {status?.contributor.eligible ? 'Recorded locally; not a live entitlement check.' : 'Unconfirmed.'}</p><p>Spending policy: {status?.budget.configured ? 'Configured locally; not a provider billing balance.' : 'Not configured or unavailable.'} {status?.budget.requiresReconciliation ? 'Pending reconciliation blocks sending.' : 'No current reconciliation flag; no zero-charge claim is made.'}</p><p>Native-selected attachment import: {status?.capabilities.attachmentImport && bridge.selectAttachments && bridge.removeAttachment ? 'Available; every disclosure still needs native review.' : 'Unavailable or unverified.'}</p><p>Main-chat/model tools, general filesystem access, shell, browser and general web access: disabled. Aster_obsidian is a separate local Settings workspace; it does not supply request context. GitHub uses a separate reviewed native account/read route; its live acceptance is not established by this view. Mutations and merges remain unavailable.</p><p>Window controls: {bridge.windowAction ? 'Native bounded actions available; installed behaviour requires acceptance.' : 'Unavailable in this host.'}</p></>}
+        {helpPage === 'status' && <ReleaseCheckStatus bridge={bridge}/>}
         {helpPage === 'about' && <><BuildIdentity/><p>Windows 11 x64. The build identity is not a production or live-provider acceptance claim.</p><p>{MODEL_LABEL} is the sole admitted model. Responses are generated by Meta.</p><p>British English interface. History is protected for this Windows account; unsent drafts remain process memory only.</p></>}
       </div> : <div className="settings-layout">
         <nav className="settings-navigation" aria-label="Settings sections">{([['providers','Providers'],['personalization','Personalization'],['usage','Usage'],['local','Local data'],['obsidian','Aster_obsidian'],['customize','Customize'],['about','About']] as const).map(([value,label]) => <button key={value} aria-current={settingsTab === value ? 'page' : undefined} disabled={vaultBusy} onClick={() => { if (!vaultBusyRef.current) setSettingsTab(value); }}>{label}</button>)}</nav>

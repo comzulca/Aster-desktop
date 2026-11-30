@@ -4,6 +4,7 @@ fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
             "get_app_status",
+            "get_release_check_status",
             "configure_meta_credential",
             "remove_meta_credential",
             "verify_meta_credential",
