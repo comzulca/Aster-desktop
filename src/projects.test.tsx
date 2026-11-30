@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
@@ -129,5 +129,85 @@ describe('local Projects sidebar', () => {
     expect(within(history).getAllByRole('button')).toHaveLength(2);
     expect(document.activeElement).toBe(history);
     expect(bridge.sendMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe('explicit read-only Projects recovery', () => {
+  it('reopens the catalogue after initial and repeated temporary read failures', async () => {
+    const { bridge } = fakeBridge();
+    bridge.listProjects = vi.fn(async () => created)
+      .mockRejectedValueOnce('state_unavailable').mockRejectedValueOnce('state_unavailable');
+    bridge.createProject = vi.fn();
+    bridge.assignConversationProject = vi.fn();
+    const user = userEvent.setup();
+    render(<App bridge={bridge}/>);
+    await screen.findByText(/Projects could not be loaded/);
+    const refresh = screen.getByRole('button', { name: 'Refresh Projects' });
+    await user.click(refresh);
+    await screen.findByText(/Projects could not be refreshed/);
+    await user.click(refresh);
+    await screen.findByRole('button', { name: 'Atlas' });
+    expect(screen.queryByText(/Projects could not be refreshed/)).toBeNull();
+    expect(bridge.listProjects).toHaveBeenCalledTimes(3);
+    expect(bridge.createProject).not.toHaveBeenCalled();
+    expect(bridge.assignConversationProject).not.toHaveBeenCalled();
+    expect(bridge.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('reads an already-applied assignment after a lost save receipt without resubmitting it', async () => {
+    const { bridge } = fakeBridge(baseline, [saved(first, 'Synthetic chat')]);
+    const committed: ProjectSnapshot = { ...created, revision: 2, assignments: { [first]: atlas } };
+    bridge.listProjects = vi.fn(async () => committed).mockResolvedValueOnce(created)
+      .mockRejectedValueOnce('state_unavailable');
+    bridge.assignConversationProject = vi.fn(async () => { throw 'state_unavailable'; });
+    const user = userEvent.setup();
+    render(<App bridge={bridge}/>);
+    await user.click(await screen.findByRole('button', {name: /Synthetic chat/}));
+    await user.click(await screen.findByRole('button', {name: 'Manage project assignment'}));
+    await user.selectOptions(screen.getByRole('combobox', {name: 'Project for this conversation'}), atlas);
+    await user.click(screen.getByRole('button', {name: 'Save assignment'}));
+    await screen.findByText(/Select Refresh Projects before making another change/);
+    await user.click(screen.getByRole('button', {name: 'Refresh Projects'}));
+    await screen.findByText('Projects refreshed.');
+    await user.click(screen.getByRole('button', {name: 'Manage project assignment'}));
+    expect((screen.getByRole('combobox', {name: 'Project for this conversation'}) as HTMLSelectElement).value).toBe(atlas);
+    expect(bridge.assignConversationProject).toHaveBeenCalledTimes(1);
+    expect(bridge.listProjects).toHaveBeenCalledTimes(3);
+    expect(bridge.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('does not let a late initial read overwrite a newer explicit refresh', async () => {
+    const { bridge } = fakeBridge();
+    let settle!: (snapshot: ProjectSnapshot) => void;
+    const latest = { ...created, revision: 2, projects: [{id: atlas, name:'Latest'}] };
+    const read = vi.fn(async () => latest).mockImplementationOnce(() => new Promise(resolve => { settle = resolve; }));
+    bridge.listProjects = read;
+    const user = userEvent.setup();
+    render(<App bridge={bridge}/>);
+    await user.click(await screen.findByRole('button', {name: 'Refresh Projects'}));
+    await screen.findByRole('button', {name: 'Latest'});
+    await act(async () => settle(created));
+    expect(screen.getByRole('button', {name:'Latest'})).toBeTruthy();
+    expect(screen.queryByRole('button', {name:'Atlas'})).toBeNull();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores an older in-flight read after a replacement bridge', async () => {
+    const { bridge } = fakeBridge();
+    const next = fakeBridge().bridge;
+    let settle!: (snapshot: ProjectSnapshot) => void;
+    bridge.listProjects = vi.fn(async () => created).mockImplementationOnce(async () => created)
+      .mockImplementationOnce(() => new Promise(resolve => { settle = resolve; }));
+    next.listProjects = vi.fn(async () => ({...created, projects: [{id: atlas, name:'Updated'}]}));
+    const user = userEvent.setup();
+    const view = render(<App bridge={bridge}/>);
+    await screen.findByRole('button', {name: 'Atlas'});
+    await user.click(screen.getByRole('button', {name: 'Refresh Projects'}));
+    expect((screen.getByRole('button', {name:'Refresh Projects'}) as HTMLButtonElement).disabled).toBe(true);
+    view.rerender(<App bridge={next}/>);
+    await screen.findByRole('button', {name:'Updated'});
+    settle(created);
+    await waitFor(() => expect((screen.getByRole('button', {name:'Refresh Projects'}) as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByRole('button', {name:'Atlas'})).toBeNull();
   });
 });

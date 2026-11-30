@@ -218,15 +218,16 @@ impl Lifecycle {
 }
 
 fn installed() -> Result<Version, StoreError> {
-    // The engineering revision uses numeric build metadata for the NSIS
-    // four-part Windows version. Published release tags remain strict triples.
-    let version = env!("CARGO_PKG_VERSION");
-    let release_base = if version == "0.2.5+1" {
-        "0.2.5"
-    } else {
-        version
-    };
-    Version::parse(release_base).ok_or(StoreError::Corrupt)
+    installed_release_base(env!("CARGO_PKG_VERSION")).ok_or(StoreError::Corrupt)
+}
+
+fn installed_release_base(version: &str) -> Option<Version> {
+    // Reviewed NSIS build numbers are local engineering identities only.
+    // Published release tags still use the strict three-component parser.
+    Version::parse(match version {
+        "0.2.5+1" | "0.2.5+2" => "0.2.5",
+        other => other,
+    })
 }
 
 fn client() -> Result<reqwest::Client, reqwest::Error> {
@@ -288,6 +289,16 @@ async fn fetch(client: &reqwest::Client, installed: Version) -> Result<Option<u6
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reviewed_engineering_build_numbers_share_the_stable_release_base() {
+        assert_eq!(installed_release_base("0.2.5+1"), Some(Version(0, 2, 5)));
+        assert_eq!(installed_release_base("0.2.5+2"), Some(Version(0, 2, 5)));
+        assert_eq!(installed_release_base("0.2.6"), Some(Version(0, 2, 6)));
+        assert_eq!(installed_release_base("0.2.5+3"), None);
+        assert_eq!(Version::parse("0.2.5+2"), None);
+        assert_eq!(Version::parse("0.2.5.2"), None);
+    }
 
     const PUBLISHED: u64 = 1_795_564_800;
     const INSTALLED: Version = Version(0, 2, 5);

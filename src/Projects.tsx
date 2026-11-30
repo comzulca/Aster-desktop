@@ -62,6 +62,7 @@ export function Projects({ bridge, ready, disabled, conversationId, children }: 
   const busy = useRef(false);
   const returnFocus = useRef<'create' | 'manage' | undefined>(undefined);
   const generation = useRef(0);
+  const readSequence = useRef(0);
   const canList = ready && Boolean(bridge.listProjects);
   const currentSelection = snapshot?.projects.find(project => project.id === selected);
   const assigned = conversationId && snapshot ? snapshot.assignments[conversationId] ?? '' : '';
@@ -80,10 +81,12 @@ export function Projects({ bridge, ready, disabled, conversationId, children }: 
     setSnapshot(undefined);
     setPanel(undefined);
     setIssue('');
+    setNotice('');
+    const request = ++readSequence.current;
     void bridge.listProjects().then(checkedSnapshot).then(value => {
-      if (revision === generation.current) setSnapshot(value);
+      if (revision === generation.current && request === readSequence.current) setSnapshot(value);
     }).catch(() => {
-      if (revision === generation.current) setIssue('Projects are unavailable on this Windows account.');
+      if (revision === generation.current && request === readSequence.current) setIssue('Projects could not be loaded. Select Refresh Projects to try again.');
     });
     return () => { generation.current++; };
   }, [bridge, canList]);
@@ -109,6 +112,25 @@ export function Projects({ bridge, ready, disabled, conversationId, children }: 
   function openPanel(next: 'create' | 'manage') {
     if (panel === next) { closePanel(); return; }
     setIssue(''); setNotice(''); setName(''); setDestination(assigned); setPanel(next);
+  }
+  async function refresh() {
+    if (!canList || !bridge.listProjects || disabled || busy.current) return;
+    const token = generation.current;
+    ++readSequence.current; // Do not let the initial read replace this explicit request.
+    busy.current = true; setPending(true); setNotice('');
+    try {
+      const current = checkedSnapshot(await bridge.listProjects());
+      if (generation.current !== token) return;
+      setSnapshot(current);
+      setIssue('');
+      setNotice('Projects refreshed.');
+    } catch {
+      if (generation.current !== token) return;
+      setSnapshot(undefined); setPanel(undefined);
+      setIssue('Projects could not be refreshed. Select Refresh Projects to try again.');
+    } finally {
+      busy.current = false; setPending(false);
+    }
   }
   async function write(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -149,12 +171,18 @@ export function Projects({ bridge, ready, disabled, conversationId, children }: 
           setIssue('The Projects journal has reached its write limit. Existing assignments were not changed.');
           return;
         }
-        setIssue('The project change could not be verified. Refresh the catalogue before trying again.');
+        setIssue('The project change could not be verified. Checking the current catalogue.');
         try {
           const current = checkedSnapshot(await bridge.listProjects?.());
-          if (generation.current === token) setSnapshot(current);
+          if (generation.current === token) {
+            setSnapshot(current);
+            setIssue('The project change could not be verified. Check the refreshed catalogue before making another change.');
+          }
         } catch {
-          if (generation.current === token) { setSnapshot(undefined); setPanel(undefined); }
+          if (generation.current === token) {
+            setSnapshot(undefined); setPanel(undefined);
+            setIssue('The project change could not be verified. Select Refresh Projects before making another change.');
+          }
         }
       }
     } finally {
@@ -189,6 +217,8 @@ export function Projects({ bridge, ready, disabled, conversationId, children }: 
           </button>
         </div>
       </form>}
+      {canList && <button type="button" className="clear-project-filter" disabled={disabled || pending}
+        onClick={() => void refresh()}>Refresh Projects</button>}
       {issue && <p role="alert" className="projects-line">{issue}</p>}
       {notice && <span className="visually-hidden" role="status">{notice}</span>}
       <div id={id} className="projects-items" hidden={!expanded}>
