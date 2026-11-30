@@ -684,6 +684,13 @@ Section WebView2
 SectionEnd
 
 Section Install
+  ; Keep other Aster installations intact even with a custom /D directory.
+  IfFileExists "$INSTDIR\aster-desktop2.exe" 0 install_separate_product
+  DetailPrint "ASTER-WRONGBUNDLE: This directory belongs to Aster Desktop 2."
+  MessageBox MB_OK|MB_ICONSTOP "Choose a directory separate from Aster Desktop 2." /SD IDOK
+  SetErrorLevel 12
+  Quit
+  install_separate_product:
   SetOutPath $INSTDIR
 
   !ifmacrodef NSIS_HOOK_PREINSTALL
@@ -822,6 +829,13 @@ Function un.onInit
 FunctionEnd
 
 Section Uninstall
+  ; Keep other Aster installations intact even with a custom /D directory.
+  IfFileExists "$INSTDIR\aster-desktop2.exe" 0 uninstall_separate_product
+  DetailPrint "ASTER-WRONGBUNDLE: This directory belongs to Aster Desktop 2."
+  MessageBox MB_OK|MB_ICONSTOP "Choose a directory separate from Aster Desktop 2." /SD IDOK
+  SetErrorLevel 12
+  Quit
+  uninstall_separate_product:
 
   !ifmacrodef NSIS_HOOK_PREUNINSTALL
     !insertmacro NSIS_HOOK_PREUNINSTALL

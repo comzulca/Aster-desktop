@@ -33,6 +33,13 @@ describe('closed Meta/persistence IPC envelope (T-055)', () => {
       ['start_speech_capture', { sessionId }], ['finish_speech_capture', { sessionId }], ['cancel_speech_capture', { sessionId }],
     ]);
   });
+  it('reads local release status through one parameterless, scoped command', async () => {
+    (window as typeof window & { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__ = {};
+    const { invoke } = await import('@tauri-apps/api/core');
+    const { nativeBridge } = await import('./bridge');
+    await nativeBridge.getReleaseCheckStatus!();
+    expect(vi.mocked(invoke).mock.calls).toEqual([['get_release_check_status', undefined]]);
+  });
   it('uses one input DTO with no authorisation or renderer transcript', async () => {
     (window as typeof window & { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__ = {};
     const { invoke } = await import('@tauri-apps/api/core'); const { nativeBridge } = await import('./bridge');

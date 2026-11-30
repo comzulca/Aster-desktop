@@ -33,6 +33,7 @@ export const nativeBridge: Bridge = {
     return listen('aster://close-request', () => callback());
   },
   getStatus: () => callHost('get_app_status'),
+  getReleaseCheckStatus: () => callHost('get_release_check_status'),
   async subscribe(callback) {
     if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) throw new Error('host_unavailable');
     const { listen } = await import('@tauri-apps/api/event');

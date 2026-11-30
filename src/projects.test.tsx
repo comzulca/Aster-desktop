@@ -154,6 +154,37 @@ describe('explicit read-only Projects recovery', () => {
     expect(bridge.sendMessage).not.toHaveBeenCalled();
   });
 
+  it.each(['failed', 'malformed'] as const)('keeps the selected project and blocks writes after a %s refresh', async failure => {
+    const { bridge } = fakeBridge(baseline, [saved(first, 'Synthetic assigned', 2), saved(second, 'Synthetic unrelated')]);
+    const view: ProjectSnapshot = { ...created, assignments: { [first]: atlas } };
+    const read = vi.fn(async () => view).mockResolvedValueOnce(view);
+    if (failure === 'failed') read.mockRejectedValueOnce('state_unavailable');
+    else read.mockResolvedValueOnce({ ...view, assignments: { [first]: second } });
+    bridge.listProjects = read;
+    bridge.createProject = vi.fn();
+    bridge.assignConversationProject = vi.fn();
+    const user = userEvent.setup();
+    render(<App bridge={bridge}/>);
+    const nav = screen.getByRole('navigation', { name: 'Saved conversations' });
+    await user.click(await screen.findByRole('button', { name: 'Atlas' }));
+    expect(within(nav).queryByRole('button', { name: /Synthetic unrelated/ })).toBeNull();
+    const refresh = screen.getByRole('button', { name: 'Refresh Projects' });
+    await user.click(refresh);
+    await screen.findByText(/last verified view is out of date/);
+    expect(screen.getByRole('button', { name: 'Atlas' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(nav).getByRole('button', { name: /Synthetic assigned/ })).toBeTruthy();
+    expect(within(nav).queryByRole('button', { name: /Synthetic unrelated/ })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Create project' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Manage project assignment' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(refresh);
+    await screen.findByText('Projects refreshed.');
+    expect(within(nav).queryByRole('button', { name: /Synthetic unrelated/ })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Create project' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(bridge.createProject).not.toHaveBeenCalled();
+    expect(bridge.assignConversationProject).not.toHaveBeenCalled();
+    expect(bridge.sendMessage).not.toHaveBeenCalled();
+  });
+
   it('reads an already-applied assignment after a lost save receipt without resubmitting it', async () => {
     const { bridge } = fakeBridge(baseline, [saved(first, 'Synthetic chat')]);
     const committed: ProjectSnapshot = { ...created, revision: 2, assignments: { [first]: atlas } };

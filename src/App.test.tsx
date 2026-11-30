@@ -178,6 +178,49 @@ describe('Aster v0.2 renderer journeys (T-049/T-060/T-061)', () => {
     vi.mocked(corrupted.bridge.loadConversation).mockResolvedValue({ ...saved('c', 'Corrupted'), approved: true } as unknown as Conversation);
     render(<App bridge={corrupted.bridge}/>); await screen.findByText('Native host unavailable or incompatible.'); expect(corrupted.bridge.sendMessage).not.toHaveBeenCalled();
   });
+  it.each(['subscribe', 'getStatus', 'listConversations', 'loadConversation'] as const)('recovers a transient startup %s failure locally', async call => {
+    const fake = fakeBridge(baseline, [saved('saved_fixture', 'Synthetic saved conversation')]);
+    vi.mocked(fake.bridge[call]).mockRejectedValueOnce('state_unavailable');
+    render(<App bridge={fake.bridge}/>);
+    await screen.findByText('Native host unavailable or incompatible.');
+    expect((screen.getByRole('button', { name: 'Send message' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: /Synthetic saved conversation/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry native host check' }));
+    await ready();
+    await screen.findByText('Reply for saved_fixture');
+    expect(screen.queryByRole('button', { name: 'Retry native host check' })).toBeNull();
+    expect(fake.bridge.subscribe).toHaveBeenCalledTimes(call === 'subscribe' ? 2 : 1);
+    expect(fake.bridge.sendMessage).not.toHaveBeenCalled();
+    expect(fake.bridge.verifyCredential).not.toHaveBeenCalled();
+    expect(fake.bridge.createConversation).not.toHaveBeenCalled();
+  });
+
+  it('coalesces startup retry and preserves an unsent draft until history is revalidated', async () => {
+    const fake = fakeBridge(baseline, [saved('saved_fixture', 'Synthetic saved conversation')]);
+    let read!: () => void;
+    const list = fake.bridge.listConversations;
+    vi.mocked(list).mockRejectedValueOnce('state_unavailable').mockImplementationOnce(() => new Promise(resolve => {
+      read = () => resolve([{ id: 'saved_fixture', title: 'Synthetic saved conversation', updatedAt: 1, entryCount: 2 }]);
+    }));
+    render(<App bridge={fake.bridge}/>);
+    const retry = await screen.findByRole('button', { name: 'Retry native host check' });
+    const draft = screen.getByRole('textbox', { name: 'Message for Aster' }) as HTMLTextAreaElement;
+    fireEvent.change(draft, { target: { value: 'A local synthetic unsent draft' } });
+    act(() => { fireEvent.click(retry); fireEvent.click(retry); });
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+    expect((screen.getByRole('button', { name: 'Send message' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText('Ready for separately reviewed requests.')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Synthetic saved conversation/ })).toBeNull();
+    await act(async () => read());
+    await ready();
+    expect(draft.value).toBe('A local synthetic unsent draft');
+    expect(screen.queryByText('Reply for saved_fixture')).toBeNull();
+    expect(screen.getByRole('button', { name: /Synthetic saved conversation/ })).toBeTruthy();
+    expect(fake.bridge.getStatus).toHaveBeenCalledTimes(2);
+    expect(fake.bridge.subscribe).toHaveBeenCalledOnce();
+    expect(fake.bridge.sendMessage).not.toHaveBeenCalled();
+  });
+
   it('does not replace an already received terminal outcome when the send receipt fails late', async () => {
     const fake = fakeBridge(); let rejectSend: ((reason: Error) => void) | undefined;
     vi.mocked(fake.bridge.sendMessage).mockImplementation(input => {

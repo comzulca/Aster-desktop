@@ -49,6 +49,8 @@ When Aster reports `aster_version_expired`, use the current stable Windows insta
 
 Terms revision: **9 October 2026**. Geographic policy revision: **9 November 2026**. Engineering review: **25 November 2026**. Existing financial dates and historical replay windows are preserved. If the updated build reports `contributor_policy_expired`, check the Windows date and time rather than resetting protected data.
 
+**Help → Status → Windows release check** distinguishes not checked yet, no qualifying newer installer found, a newer installer observed, and checking unavailable. A private Releases endpoint, an interrupted lookup or a disabled check cannot establish that no update exists. A previously confirmed deadline is shown separately and retained across those outcomes. **Read local release status** only rereads cached host state; it does not trigger network traffic or a download. See the [release check status contract](qa/RELEASE-CHECK-STATUS-20261130.md).
+
 ## Add documents with +
 
 `+` adds to the current unsent selection. Existing rows remain visible while Windows opens the selector. Cancelling retains the previous selection and draft. A known atomic rejection of the new addition retains the previous batch; an unknown/malformed receipt clears displayed IDs conservatively.

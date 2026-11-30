@@ -89,6 +89,7 @@ const STREAM_EVENT: &str = "aster://stream";
 #[cfg(test)]
 const COMMANDS: &[&str] = &[
     "get_app_status",
+    "get_release_check_status",
     "configure_meta_credential",
     "remove_meta_credential",
     "verify_meta_credential",
@@ -805,6 +806,15 @@ struct StreamEvent<'a> {
 }
 
 const APP_STATUS_PROTOCOL: u32 = 6;
+
+#[tauri::command]
+fn get_release_check_status(
+    window: WebviewWindow,
+    host: State<'_, Host>,
+) -> Result<release_lifecycle::ReleaseCheckStatus, String> {
+    trusted(&window)?;
+    Ok(host.release_lifecycle.check_status())
+}
 
 #[tauri::command]
 fn get_app_status(window: WebviewWindow, host: State<'_, Host>) -> Result<AppStatus, String> {
@@ -2230,6 +2240,8 @@ pub fn run() {
             });
             if cfg!(windows) && std::env::var_os("ASTER_DISABLE_LIVE").is_none() {
                 tauri::async_runtime::spawn(release_lifecycle.watch());
+            } else {
+                release_lifecycle.mark_check_unavailable();
             }
             // Independent expiry cleanup. Grants deny exactly after their
             // monotonic deadline; allocations are dropped on the next scheduled
@@ -2251,6 +2263,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_app_status,
+            get_release_check_status,
             configure_meta_credential,
             remove_meta_credential,
             verify_meta_credential,

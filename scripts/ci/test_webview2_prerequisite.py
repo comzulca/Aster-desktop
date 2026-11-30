@@ -19,6 +19,20 @@ ON_INIT_INSERT = (
 )
 
 
+COLLISION_GUARDS = {
+    phase: (
+        "  ; Keep other Aster installations intact even with a custom /D directory.\n"
+        f'  IfFileExists "$INSTDIR\\aster-desktop2.exe" 0 {phase.lower()}_separate_product\n'
+        '  DetailPrint "ASTER-WRONGBUNDLE: This directory belongs to Aster Desktop 2."\n'
+        '  MessageBox MB_OK|MB_ICONSTOP "Choose a directory separate from Aster Desktop 2." /SD IDOK\n'
+        "  SetErrorLevel 12\n"
+        "  Quit\n"
+        f"  {phase.lower()}_separate_product:\n"
+    )
+    for phase in ("Install", "Uninstall")
+}
+
+
 class PrerequisiteSource(unittest.TestCase):
     def setUp(self):
         self.config = json.loads((TAURI / "tauri.conf.json").read_text(encoding="utf-8"))
@@ -33,13 +47,22 @@ class PrerequisiteSource(unittest.TestCase):
         self.assertEqual(self.nsis["installerHooks"], "windows/webview2-prerequisite.nsh")
         self.assertEqual(self.nsis["template"], "windows/installer.nsi")
 
-    def test_only_reviewed_template_delta_at_on_init(self):
+    def test_only_reviewed_prerequisite_and_product_guards(self):
         template = (TAURI / self.nsis["template"]).read_text(encoding="utf-8")
         self.assertTrue(template.startswith(ATTRIBUTION))
         self.assertEqual(template.count(ON_INIT_INSERT), 1)
         self.assertIn(ON_INIT_INSERT, template.split("Function .onInit\n")[1].split("FunctionEnd")[0])
         original = template.removeprefix(ATTRIBUTION).replace(ON_INIT_INSERT, "", 1)
+        for phase, guard in COLLISION_GUARDS.items():
+            self.assertEqual(template.count(guard), 1)
+            self.assertTrue(template.split(f"Section {phase}\n", 1)[1].startswith(guard))
+            original = original.replace(guard, "", 1)
         self.assertEqual(hashlib.sha256(original.encode("utf-8")).hexdigest(), UPSTREAM_SHA256)
+
+    def test_primary_bundle_keeps_existing_windows_identity(self):
+        self.assertEqual(self.config["identifier"], "com.comzulca.aster-desktop")
+        self.assertEqual(self.config["productName"], "Aster Desktop")
+        self.assertNotIn("mainBinaryName", self.config)
 
     def test_failure_paths_quit_even_silent_before_success(self):
         hook = (TAURI / self.nsis["installerHooks"]).read_text(encoding="utf-8")
