@@ -5,7 +5,10 @@ mod attachment_fixture;
 mod attachment_processing;
 mod attachment_worker;
 mod attachments;
+mod blender;
 mod budget;
+#[cfg(test)]
+mod compaction_store_fixture; // Commit-last qualification; no runtime writer.
 mod contributor;
 mod contributor_policy;
 #[cfg(all(test, windows))]
@@ -109,6 +112,7 @@ const COMMANDS: &[&str] = &[
     "read_obsidian_note",
     "create_obsidian_topic",
     "create_obsidian_note",
+    "render_blender_preview",
     "get_github_status",
     "begin_github_connection",
     "poll_github_connection",
@@ -416,6 +420,34 @@ async fn import_customization(
         .import_json(input.expected_revision, &bytes)
         .map_err(code)
 }
+#[tauri::command]
+async fn render_blender_preview(
+    window: WebviewWindow,
+    host: State<'_, Host>,
+) -> Result<blender::Preview, String> {
+    trusted(&window)?;
+    let guard = host.enter_native_dialog()?;
+    host.idle()?;
+    let path = blender::installation()?;
+    let document = operation(serde_json::json!({
+        "operation": "Render the factory scene locally with Blender",
+        "executable": path,
+        "settings": "Cycles CPU, 320 × 180, four samples, two threads, up to 90 seconds",
+        "output": "Temporary synthetic PNG returned only to this window"
+    }))?;
+    if !review(&window, document, &guard).await? {
+        return Err("cancelled".into());
+    }
+    host.idle()?;
+    let worker = guard.worker_lease();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _worker = worker;
+        blender::render(&path).map_err(str::to_owned)
+    })
+    .await
+    .map_err(|_| "blender_failed".to_owned())?
+}
+
 #[tauri::command]
 fn get_obsidian_status(
     window: WebviewWindow,
@@ -2283,6 +2315,7 @@ pub fn run() {
             read_obsidian_note,
             create_obsidian_topic,
             create_obsidian_note,
+            render_blender_preview,
             github_host::get_github_status,
             github_host::begin_github_connection,
             github_host::poll_github_connection,

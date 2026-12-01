@@ -28,6 +28,7 @@
     "allow-read-obsidian-note",
     "allow-create-obsidian-topic",
     "allow-create-obsidian-note",
+    "allow-render-blender-preview",
     "allow-get-github-status",
     "allow-begin-github-connection",
     "allow-poll-github-connection",

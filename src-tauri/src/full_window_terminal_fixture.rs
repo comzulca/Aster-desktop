@@ -84,7 +84,6 @@ fn checked_summary(
     if raw.is_empty() || raw.len() > MAX_ENVELOPE {
         return Err(Failure::Limit);
     }
-    let projected_tokens = count.tokens;
     summary.remaining(count)?;
     let raw: VisibleResponse = serde_json::from_slice(raw).map_err(|_| Failure::Receipt)?;
     if raw.object != "response"
@@ -99,7 +98,8 @@ fn checked_summary(
         return Err(Failure::Receipt);
     }
     let usage = raw.usage;
-    if usage.input_tokens != projected_tokens
+    // Admission count and billed input are independent observations.
+    if usage.input_tokens == 0
         || !(1..=summary.output).contains(&usage.output_tokens)
         || usage.input_tokens_details.cached_tokens > usage.input_tokens
         || usage.input_tokens.checked_add(usage.output_tokens) != Some(usage.total_tokens)
@@ -220,7 +220,15 @@ fn terminal_shape_and_binding_fail_before_any_candidate_can_activate() {
     let mut body = response();
     body["usage"]["input_tokens"] = 302.into();
     body["usage"]["total_tokens"] = 322.into();
-    assert_eq!(validate(body), Err(Failure::Receipt));
+    assert_eq!(validate(body).unwrap().metered_input_tokens, 302);
+    let mut inconsistent = response();
+    inconsistent["usage"]["total_tokens"] = 319.into();
+    assert_eq!(validate(inconsistent), Err(Failure::Receipt));
+    let mut zero = response();
+    zero["usage"]["input_tokens"] = 0.into();
+    zero["usage"]["total_tokens"] = 20.into();
+    zero["usage"]["input_tokens_details"]["cached_tokens"] = 0.into();
+    assert_eq!(validate(zero), Err(Failure::Receipt));
 
     let prepared = prepare();
     let other = super::prepare(

@@ -43,6 +43,8 @@ jobs:
           python3 -I scripts/ci/check_tauri_versions.py --root .
       - name: Check current-user WebView2 setup prerequisite
         run: python3 -I scripts/ci/test_webview2_prerequisite.py
+      - name: Test strict NSIS application identity regression
+        run: python3 -I scripts/ci/check_nsis_application_identity.py --self-test
       - name: Check speech resource paths and interrupted writes
         run: python3 -I scripts/ci/test_speech_preparation.py
       - name: Require the exact React runtime cohort
@@ -117,6 +119,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
@@ -221,6 +224,29 @@ jobs:
         run: |
           cargo test --manifest-path src-tauri/Cargo.toml --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Render the Blender fixture on Windows for connector changes
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          git diff --quiet HEAD^1 HEAD -- src-tauri/src/blender.rs src-tauri/src/blender_preview.py src-tauri/src/lib.rs src-tauri/capabilities/main.json src-tauri/build.rs .github/workflows/ci.yml
+          if ($LASTEXITCODE -eq 0) { exit 0 }
+          if ($LASTEXITCODE -ne 1) { throw 'Could not determine the Blender fixture scope.' }
+          $name = 'blender-4.5.17-windows-x64.msi'
+          $msi = Join-Path $env:RUNNER_TEMP $name
+          Invoke-WebRequest "https://download.blender.org/release/Blender4.5/$name" -OutFile $msi
+          if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ine 'b560645b05b718855e5b4880675c550f641d438105f92d18dab7298aaffb5015') { throw 'Blender MSI digest mismatch.' }
+          $installer = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -Wait -PassThru
+          if ($installer.ExitCode -notin @(0, 3010)) { throw "Blender installation failed: $($installer.ExitCode)" }
+          $env:ASTER_TEST_BLENDER = Join-Path $env:ProgramFiles 'Blender Foundation/Blender 4.5/blender.exe'
+          $test = 'blender::tests::real_factory_scene'
+          $renderOutput = cargo test --manifest-path src-tauri/Cargo.toml --locked --lib $test --color never -- --exact --ignored
+          $renderExit = $LASTEXITCODE
+          $renderOutput | Write-Host
+          if ($renderExit -ne 0) { exit $renderExit }
+          if (-not ($renderOutput -cmatch '^test blender::tests::real_factory_scene \.\.\. ok$')) {
+            throw 'The real Blender render fixture did not run successfully.'
+          }
       - name: Diagnose exact synthetic PDF library case after full-suite failure
         if: ${{ failure() && steps.complete-rust-fixtures.outcome == 'failure' }}
         shell: pwsh
@@ -549,6 +575,10 @@ jobs:
             [pscustomobject]@{ Path=$_.FullName.Substring($payloadRoot.Length + 1).Replace('\', '/'); Size=$_.Length }
           })
           Assert-RequiredResourceMembers $extractedMembers $resourceByteCounts
+          $payloadApp = Join-Path $payloadRoot 'aster-desktop.exe'
+          $builtApp = Join-Path $PWD 'src-tauri/target/release/aster-desktop.exe'
+          python -I scripts/ci/check_nsis_application_identity.py --built "$builtApp" --packed "$payloadApp"
+          if ($LASTEXITCODE -ne 0) { throw 'The packaged primary application differs from the exact NSIS transform.' }
           foreach ($name in $resourceHashes.Keys) {
             $resourcePath = Join-Path $payloadRoot $name
             if ((Get-FileHash -LiteralPath $resourcePath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $resourceHashes[$name]) { throw 'Extracted bundle resource hash differs from the exact reviewed source.' }

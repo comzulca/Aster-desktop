@@ -60,7 +60,7 @@ export function GenerateCustomization({ bridge, kind, locked, onDraft, onClose, 
     try {
       const status: unknown = await bridge.getStatus();
       if (!mounted.current || current.current !== session) return;
-      if (!validStatus(status) || status.credentialValidation !== 'valid') { finish(session, 'Configure and validate a Meta API key in Providers before generating a new conversation. No generation or authentication probe was sent.'); return; }
+      if (!validStatus(status) || status.credentialValidation !== 'valid') { finish(session, 'Configure and validate a Meta API key in Usage before generating a new conversation. No generation or authentication probe was sent.'); return; }
       if (status.availability !== 'ready') { finish(session, 'The native provider admission status is not ready. Review Contributor terms, spending and active requests in Settings; no generation was sent.'); return; }
       const unsubscribe = await bridge.subscribe(event => observe(session, event));
       if (!mounted.current || current.current !== session) { unsubscribe(); return; }

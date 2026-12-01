@@ -63,6 +63,7 @@ export const nativeBridge: Bridge = {
     if (!validGenerationReceipt(receipt, input.requestId)) throw new Error('generation_receipt_unavailable');
     return receipt;
   },
+  renderBlenderPreview: () => callHost('render_blender_preview'),
   getGitHubStatus: () => callHost('get_github_status'),
   beginGitHubConnection: () => callHost('begin_github_connection'),
   pollGitHubConnection: () => callHost('poll_github_connection'),

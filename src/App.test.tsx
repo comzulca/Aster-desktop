@@ -47,7 +47,7 @@ describe('Aster v0.2 renderer journeys (T-049/T-060/T-061)', () => {
     expect((settings.getByRole('button', { name: 'Review terms and eligibility in Windows' }) as HTMLButtonElement).disabled).toBe(true);
     expect((settings.getByRole('button', { name: 'Review billing profile in Windows' }) as HTMLButtonElement).disabled).toBe(true);
     expect((settings.getByRole('button', { name: 'Review this charge in Windows' }) as HTMLButtonElement).disabled).toBe(false);
-    await userEvent.click(settings.getByRole('button', { name: 'Usage' }));
+    expect(settings.queryByRole('button', { name: 'Providers' })).toBeNull();
     expect((settings.getByRole('button', { name: 'Review monthly spending in Windows' }) as HTMLButtonElement).disabled).toBe(true);
     expect(fake.bridge.acceptContributorTerms).not.toHaveBeenCalled();
     expect(fake.bridge.configureBudget).not.toHaveBeenCalled();
@@ -330,7 +330,7 @@ describe('Aster v0.2 renderer journeys (T-049/T-060/T-061)', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Delete' })); expect((screen.getByRole('textbox', { name: 'Message for Aster' }) as HTMLTextAreaElement).value).toBe('');
     const opener = screen.getByRole('button', { name: 'Settings' }); await user.click(opener);
     const close = screen.getByRole('button', { name: 'Close dialogue' }); expect(document.activeElement).toBe(close);
-    await user.tab({ shift: true }); expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Review billing profile in Windows' }));
+    await user.tab({ shift: true }); expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Review monthly spending in Windows' }));
     await user.tab(); expect(document.activeElement).toBe(close); await user.keyboard('{Control>}n{/Control}'); expect(fake.bridge.createConversation).not.toHaveBeenCalled();
     await user.keyboard('{Escape}'); expect(document.activeElement).toBe(opener);
     await user.click(screen.getByRole('button', { name: 'Help' })); await user.click(screen.getByRole('menuitem', { name: 'Documentation' }));

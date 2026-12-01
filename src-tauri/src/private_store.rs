@@ -16,6 +16,8 @@ pub(crate) enum Domain {
     CredentialProof,
     ReleaseLifecycle,
     #[cfg(test)]
+    CompactionFixture,
+    #[cfg(test)]
     GithubMutations,
 }
 
@@ -32,6 +34,8 @@ impl Domain {
             Self::CredentialProof => "credential-proof-v1",
             Self::ReleaseLifecycle => "release-lifecycle-v1",
             #[cfg(test)]
+            Self::CompactionFixture => "compaction-qualification-v1",
+            #[cfg(test)]
             Self::GithubMutations => "github-mutations-v1",
         }
     }
@@ -47,6 +51,8 @@ impl Domain {
             Self::Customization => (128 * 1024, 16 * 1024 * 1024, 512),
             Self::CredentialProof => (16 * 1024, 1024 * 1024, 128),
             Self::ReleaseLifecycle => (1024, 64 * 1024, 64),
+            #[cfg(test)]
+            Self::CompactionFixture => (40 * 1024, 4 * 1024 * 1024, 256),
             #[cfg(test)]
             Self::GithubMutations => (16 * 1024, 4 * 1024 * 1024, 512),
         }

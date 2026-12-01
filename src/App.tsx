@@ -3,13 +3,13 @@ import { nativeBridge } from './bridge';
 import { Projects } from './Projects';
 import { BuildIdentity } from './BuildIdentity';
 import { ReleaseCheckStatus } from './ReleaseCheckStatus';
+import { UsageStatus } from './UsageStatus';
 import { formatGbp, parseGbp, monthlyCapPence, percentBasisPoints, DEFAULT_FIRST_REMAINING_BPS, DEFAULT_SECOND_REMAINING_BPS, DEFAULT_UK_VAT_BPS, MAX_CONVERSATION_BYTES, MAX_MESSAGE_BYTES, MODEL_LABEL, REASONING_EFFORTS, utf8Bytes, validAttachmentSummaries, validConversation, validDeleteReceipt, validMessage, validStatus, validStreamEvent, validSummaries } from './policy';
 import { DEFAULT_MODEL, type AppStatus, type AttachmentSummary, type Bridge, type BudgetIntent, type MonthlyBudgetIntent, type Conversation, type ConversationEntry, type ConversationSummary, type DataClass, type GenerationBinding, type GenerationFinished, type ReasoningEffort, type RendererTracePhase, type WindowAction } from './types';
 import wordmark from './assets/aster-wordmark.png';
 import readyArtwork from './assets/aster-ready.png';
 import { DraftMemory, editSelection, findMatches, helpTitles, menuGroups, shortcutAction, type HelpPage, type LocalAction, type MenuName } from './local-ui';
 import packageInfo from '../package.json';
-import { VaultSettings } from './VaultSettings';
 import { Personalization } from './Personalization';
 import { Customization } from './Customization';
 import { RenderingDiagnostics } from './RenderingDiagnostics';
@@ -48,7 +48,7 @@ const errorText: Record<string, string> = {
   budget_unconfigured: 'Configure the spending policy in Settings.',
   budget_expiry_not_future: 'Choose a future expiry in the provider billing profile and review it again.',
   budget_expiry_out_of_range: 'The chosen expiry exceeds the current host limit. Choose an earlier date shown in the provider billing profile and review again.',
-  budget_configuration_invalid: 'Check the billing-profile values and their displayed ranges in Providers. The configuration was not activated.',
+  budget_configuration_invalid: 'Check the billing-profile values and their displayed ranges in Usage. The configuration was not activated.',
   budget_review_declined: 'The financial review was not confirmed. The existing policy was not changed.',
   budget_configuration_unconfirmed: 'The host did not confirm financial configuration. Check the policy status in Usage before sending.',
   budget_expired: 'The spending configuration has expired. Review it in Settings.',
@@ -281,7 +281,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
   const [search, setSearch] = useState('');
   const [menu, setMenu] = useState<MenuName | null>(null);
   const [dialog, setDialog] = useState<'settings' | 'help' | 'quit' | null>(null);
-  const [settingsTab, setSettingsTab] = useState<'providers' | 'personalization' | 'usage' | 'local' | 'obsidian' | 'customize' | 'about'>('providers');
+  const [settingsTab, setSettingsTab] = useState<'usage' | 'personalization' | 'local' | 'customize' | 'about'>('usage');
   const [workspace, setWorkspace] = useState<'chat' | 'customize'>('chat');
   const workspaceRef = useRef<'chat' | 'customize'>('chat');
   const [customizationBlocked, setCustomizationBlocked] = useState(false);
@@ -290,9 +290,6 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
   const [profileNavigationBlocked, setProfileNavigationBlocked] = useState(false);
   const profileNavigationBlockedRef = useRef(false);
   const profileNavigation = useCallback((blocked: boolean) => { profileNavigationBlockedRef.current = blocked; setProfileNavigationBlocked(blocked); }, []);
-  const [vaultBusy, setVaultBusy] = useState(false);
-  const vaultBusyRef = useRef(false);
-  const vaultActivity = useCallback((busy: boolean) => { vaultBusyRef.current = busy; setVaultBusy(busy); }, []);
   const workspaceReturn = useRef<HTMLButtonElement>(null);
   const [budgetFields, setBudgetFields] = useState({ rate: '', margin: '', payment: '', validUntil: '' });
   const [monthlyFields, setMonthlyFields] = useState<Partial<Record<'cap' | 'first' | 'second' | 'vat', string>>>({});
@@ -939,7 +936,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
     requestAnimationFrame(() => draftRef.current?.focus());
   }
   function closeDialog() {
-    if (!vaultBusyRef.current) setDialog(null);
+    setDialog(null);
   }
   function dialogKeys(event: KeyboardEvent<HTMLElement>) {
     if (event.key === 'Escape') { event.preventDefault(); closeDialog(); }
@@ -1047,7 +1044,6 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
     finally { markBusy(false); }
   }
   function requestQuit() {
-    if (vaultBusyRef.current) return;
     if (isLocked() || dialogStateRef.current || !bridge.windowAction || (workspaceRef.current === 'customize' && customizationBlockedRef.current)) return;
     setMenu(null);
     if (draftValue.current.length || drafts.current.hasDrafts || attachmentState.current.items.length) openDialog('quit', document.activeElement instanceof HTMLElement ? document.activeElement : document.body);
@@ -1132,7 +1128,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
       ? availabilityText.budget_limit_reached
       : latest.budget.fiscalProfileConfigured
         ? 'Monthly spending policy saved.'
-        : 'Monthly spending policy saved. Confirm the billing profile in Providers before sending.');
+        : 'Monthly spending policy saved. Confirm the billing profile in Usage before sending.');
   }
   function submitBudget() {
     if (statusRef.current?.availability === 'version_expired') return;
@@ -1161,7 +1157,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
       if (!receipt.configured) throw new Error('budget_review_declined');
     }, 'The billing profile was not accepted. Existing reservations remain unchanged.', latest => latest.budget.fiscalProfileConfigured
       ? 'Billing profile saved.'
-      : 'The billing profile is inactive. Check its expiry and any pending charges in Providers.');
+      : 'The billing profile is inactive. Check its expiry and any pending charges in Usage.');
   }
   function reconcile(requestId: string) {
     const confirmedChargeNanoGbp = parseGbp(reconciliationCharges[requestId] ?? '');
@@ -1177,6 +1173,9 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
   const credentialGuidance = status?.credentialAvailable === false
     ? 'Aster could not read Windows Credential Manager. Check access under your Windows account, then return to Aster to refresh.'
     : status ? credentialText[status.credentialValidation] : 'The native credential status is unavailable.';
+  const compactCredentialPrompt = hostState === 'ready' && status?.availability === 'needs_credential' &&
+    !draft && !entries.length && !attachments.length && !notice && !speechActive && !locked &&
+    !status.budget.warningLevel && !status.budget.limitReached;
   const sendGuidance = hostState === 'ready' && status?.availability === 'ready'
     ? speechActive ? 'Finish or cancel dictation before sending.'
       : locked ? 'Finish the current operation before sending.'
@@ -1246,8 +1245,8 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
           </article>)}<div ref={endRef}/>
         </section>}
       </div>
-      <div className="composer-zone">
-        {status && status.credentialValidation !== 'valid' && <div className="credential-notice" role="status"><span>{credentialGuidance}</span><button onClick={event => { setSettingsTab('providers'); openDialog('settings', event.currentTarget); }}>Open Settings</button></div>}
+      <div className="composer-zone" data-credential-prompt={compactCredentialPrompt || undefined}>
+        {status && status.credentialValidation !== 'valid' && <div className="credential-notice" role="status"><span>{credentialGuidance}</span><button onClick={event => { setSettingsTab('usage'); openDialog('settings', event.currentTarget); }}>Open Settings</button></div>}
         {!dialog && !status?.budget.limitReached && status?.budget.warningLevel === 1 && monthlyPolicy && <p className="notice" role="alert">First spending warning: at least {(10_000 - monthlyPolicy.firstRemainingBps) / 100}% of the monthly limit has been used.</p>}
         {!dialog && !status?.budget.limitReached && status?.budget.warningLevel === 2 && monthlyPolicy && <p className="notice" role="alert">Second spending warning: at least {(10_000 - monthlyPolicy.secondRemainingBps) / 100}% of the monthly limit has been used.</p>}
         {!dialog && notice && <div className="notice" role="status"><span>{notice}</span><button className="icon-button" aria-label="Dismiss notice" onClick={() => setNotice(null)}><Icon name="close" size={16}/></button></div>}
@@ -1261,7 +1260,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
         <p id="message-limit" className={`message-limit ${bytes > MAX_MESSAGE_BYTES ? 'over-limit' : ''}`}>{bytes.toLocaleString('en-GB')} / {MAX_MESSAGE_BYTES.toLocaleString('en-GB')} UTF-8 bytes{bytes > MAX_MESSAGE_BYTES ? ' — message too long' : ''}</p>
         <p id="composer-guidance" className="composer-hint">Enter sends · Shift+Enter adds a line · Classify the complete message and attachments. Only eligible public or synthetic content; Meta may use inputs and responses for training.</p>
         <p className="availability" role="status">{status?.availability === 'needs_terms' && status.credentialValidation === 'valid'
-          ? <button type="button" className="availability-action" disabled={locked || Boolean(dialog)} onClick={event => { setSettingsTab('providers'); openDialog('settings', event.currentTarget); }}>{availability}</button>
+          ? <button type="button" className="availability-action" disabled={locked || Boolean(dialog)} onClick={event => { setSettingsTab('usage'); openDialog('settings', event.currentTarget); }}>{availability}</button>
           : availability}</p>
         {hostState === 'unavailable' && !dialog && <button type="button" className="secondary-action budget-setup-action"
           disabled={locked || speechActive} onClick={() => retryHostRead.current()}>Retry native host check</button>}
@@ -1270,15 +1269,15 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
           <button type="button" disabled={Boolean(dialog)} onClick={() => setDataClass('synthetic')}>Synthetic</button>
           <button type="button" disabled={Boolean(dialog)} onClick={() => setDataClass('public_eligible')}>Eligible public</button>
         </div>}
-        {status?.availability === 'needs_budget' && <button className="secondary-action budget-setup-action" disabled={locked || Boolean(dialog)} onClick={event => { setSettingsTab(status.budget.monthlyPolicy && !status.budget.fiscalProfileConfigured ? 'providers' : 'usage'); openDialog('settings', event.currentTarget); }}>Review spending policy</button>}
+        {status?.availability === 'needs_budget' && <button className="secondary-action budget-setup-action" disabled={locked || Boolean(dialog)} onClick={event => { setSettingsTab('usage'); openDialog('settings', event.currentTarget); }}>Review spending policy</button>}
       </div>
     </main>
-    {workspace === 'customize' && <main id="customize-main" className="customize-workspace" tabIndex={-1} aria-label="Customize workspace">
+    {workspace === 'customize' && <main id="customize-main" className="customize-workspace" tabIndex={-1} aria-label="Addons workspace">
       {!dialog && speechPhase !== 'idle' && <p className="notice workspace-microphone-status" role="status">{speechStatus[speechPhase]}</p>}
-      <nav className="workspace-rail" aria-label="Local workspace navigation"><button ref={workspaceReturn} className="icon-button" aria-label="Return to chat" title={customizationBlocked ? 'Finish or cancel the open editor or account popup before returning.' : 'Return without changing the conversation, draft or attachments.'} disabled={locked || Boolean(dialog) || customizationBlocked} onClick={returnToChat}><span aria-hidden="true">←</span></button><button className="icon-button" aria-label="Open workspace Settings" disabled={locked || Boolean(dialog) || customizationBlocked} onClick={event => openDialog('settings', event.currentTarget)}><Icon name="settings"/></button></nav>
+      <nav className="workspace-rail" aria-label="Local workspace navigation"><button ref={workspaceReturn} className="icon-button" aria-label="Return to chat" title={customizationBlocked ? 'Finish or close the open editor or addon controls before returning.' : 'Return without changing the conversation, draft or attachments.'} disabled={locked || Boolean(dialog) || customizationBlocked} onClick={returnToChat}><span aria-hidden="true">←</span></button><button className="icon-button" aria-label="Open workspace Settings" disabled={locked || Boolean(dialog) || customizationBlocked} onClick={event => openDialog('settings', event.currentTarget)}><Icon name="settings"/></button></nav>
       <Customization bridge={bridge} locked={locked || Boolean(dialog)} credentialValidated={status?.credentialValidation === 'valid'} onGenerationBound={generationBound} onGenerationFinished={generationFinished} onNavigationBlockedChange={customizationNavigation}/>
     </main>}
-    {dialog && <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) closeDialog(); }}><section ref={dialogRef} className="settings-panel" role="dialog" aria-modal="true" aria-labelledby="dialog-title" onKeyDown={dialogKeys}><header className="settings-header"><h2 id="dialog-title">{dialog === 'settings' ? 'Settings and privacy' : dialog === 'quit' ? 'Unsent drafts' : helpTitles[helpPage]}</h2><button className="icon-button" aria-label="Close dialogue" disabled={vaultBusy} onClick={closeDialog}><Icon name="close"/></button></header>
+    {dialog && <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) closeDialog(); }}><section ref={dialogRef} className="settings-panel" role="dialog" aria-modal="true" aria-labelledby="dialog-title" onKeyDown={dialogKeys}><header className="settings-header"><h2 id="dialog-title">{dialog === 'settings' ? 'Settings and privacy' : dialog === 'quit' ? 'Unsent drafts' : helpTitles[helpPage]}</h2><button className="icon-button" aria-label="Close dialogue" onClick={closeDialog}><Icon name="close"/></button></header>
       {speechPhase !== 'idle' && <p className="notice" role="status">{speechStatus[speechPhase]}</p>}
       {notice && <div className="notice" role="status"><span>{notice}</span><button className="icon-button" aria-label="Dismiss notice" onClick={() => setNotice(null)}><Icon name="close" size={16}/></button></div>}
       {dialog === 'quit' ? <div className="help-copy"><p>Quitting will discard unsent drafts and temporary attachments held in this process. Saved conversations, credentials and spending records will not be removed or reset.</p><div className="settings-actions"><button className="secondary-action" data-default-cancel onClick={() => setDialog(null)}>Keep working</button><button className="primary-action" disabled={locked || !bridge.windowAction} onClick={() => { dialogStateRef.current = null; setDialog(null); void windowAction('close'); }}>Discard drafts and quit</button></div></div> : dialog === 'help' ? <div className="help-copy">
@@ -1298,42 +1297,41 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
           <p>Ctrl + mouse wheel, main-key and keypad shortcuts retain bounded interface zoom and one-second percentage feedback. Existing branding assets and blue send/stop treatment are retained; the owner-reference layout, not predecessor geometry, governs this version.</p>
         </>}
         {helpPage === 'troubleshooting' && <><p>If the host, history or spending needs attention, read the local notice and Settings. Do not reset protected records, remove unresolved charges or repeatedly retry a failed request.</p><p>Enter a key only in the native Windows dialogue. Do not paste keys into chat or diagnostic reports. A configured key does not prove a live connection.</p><p>If Windows or security software blocks the app, retain the exact alert and seek review. Do not disable protection or add exclusions. Opening help does not submit files, logs or a Meta request.</p><p>Use Keep working to cancel quitting. If clipboard access fails, ordinary editing remains local; no alternative global reader is attempted.</p></>}
-        {helpPage === 'status' && <><p>Native host: {hostState === 'ready' ? 'Available; protocol 6.' : 'Unavailable or not yet verified.'}</p><p>Live inference, billing and capacity: unverified. No request or probe is made by this view.</p><p>Credential: {status?.configured ? 'Configured; bytes are not available here.' : 'Not configured or unavailable.'}</p><p>Authentication: {credentialGuidance}</p><p>Saved history: {status?.historyAvailable ? 'Available for this Windows account.' : 'Unavailable or unverified.'}</p><p>Contributor eligibility: {status?.contributor.eligible ? 'Recorded locally; not a live entitlement check.' : 'Unconfirmed.'}</p><p>Spending policy: {status?.budget.configured ? 'Configured locally; not a provider billing balance.' : 'Not configured or unavailable.'} {status?.budget.requiresReconciliation ? 'Pending reconciliation blocks sending.' : 'No current reconciliation flag; no zero-charge claim is made.'}</p><p>Native-selected attachment import: {status?.capabilities.attachmentImport && bridge.selectAttachments && bridge.removeAttachment ? 'Available; every disclosure still needs native review.' : 'Unavailable or unverified.'}</p><p>Main-chat/model tools, general filesystem access, shell, browser and general web access: disabled. Aster_obsidian is a separate local Settings workspace; it does not supply request context. GitHub uses a separate reviewed native account/read route; its live acceptance is not established by this view. Mutations and merges remain unavailable.</p><p>Window controls: {bridge.windowAction ? 'Native bounded actions available; installed behaviour requires acceptance.' : 'Unavailable in this host.'}</p></>}
+        {helpPage === 'status' && <><p>Native host: {hostState === 'ready' ? 'Available; protocol 6.' : 'Unavailable or not yet verified.'}</p><p>Live inference, billing and capacity: unverified. No request or probe is made by this view.</p><p>Credential: {status?.configured ? 'Configured; bytes are not available here.' : 'Not configured or unavailable.'}</p><p>Authentication: {credentialGuidance}</p><p>Saved history: {status?.historyAvailable ? 'Available for this Windows account.' : 'Unavailable or unverified.'}</p><p>Contributor eligibility: {status?.contributor.eligible ? 'Recorded locally; not a live entitlement check.' : 'Unconfirmed.'}</p><p>Spending policy: {status?.budget.configured ? 'Configured locally; not a provider billing balance.' : 'Not configured or unavailable.'} {status?.budget.requiresReconciliation ? 'Pending reconciliation blocks sending.' : 'No current reconciliation flag; no zero-charge claim is made.'}</p><p>Native-selected attachment import: {status?.capabilities.attachmentImport && bridge.selectAttachments && bridge.removeAttachment ? 'Available; every disclosure still needs native review.' : 'Unavailable or unverified.'}</p><p>Main-chat/model tools, general filesystem access, shell, browser and general web access: disabled. Aster_obsidian is available in Addons → Skills; it does not supply request context. GitHub uses a separate reviewed native account/read route; its live acceptance is not established by this view. Mutations and merges remain unavailable.</p><p>Window controls: {bridge.windowAction ? 'Native bounded actions available; installed behaviour requires acceptance.' : 'Unavailable in this host.'}</p></>}
         {helpPage === 'status' && <ReleaseCheckStatus bridge={bridge}/>}
         {helpPage === 'about' && <><BuildIdentity/><p>Windows 11 x64. The build identity is not a production or live-provider acceptance claim.</p><p>{MODEL_LABEL} is the sole admitted model. Responses are generated by Meta.</p><p>British English interface. History is protected for this Windows account; unsent drafts remain process memory only.</p></>}
       </div> : <div className="settings-layout">
-        <nav className="settings-navigation" aria-label="Settings sections">{([['providers','Providers'],['personalization','Personalization'],['usage','Usage'],['local','Local data'],['obsidian','Aster_obsidian'],['customize','Customize'],['about','About']] as const).map(([value,label]) => <button key={value} aria-current={settingsTab === value ? 'page' : undefined} disabled={vaultBusy} onClick={() => { if (!vaultBusyRef.current) setSettingsTab(value); }}>{label}</button>)}</nav>
+        <nav className="settings-navigation" aria-label="Settings sections">{([['usage','Usage'],['personalization','Personalization'],['local','Local data'],['customize','Addons'],['about','About']] as const).map(([value,label]) => <button key={value} aria-current={settingsTab === value ? 'page' : undefined} onClick={() => setSettingsTab(value)}>{label}</button>)}</nav>
         <div className="settings-content">
-        {versionExpired && (settingsTab === 'providers' || settingsTab === 'usage') && <p className="inline-state">This Aster build has expired. Contributor terms and spending configuration are unavailable until you update. You can still review pending charges.</p>}
-        {settingsTab === 'obsidian' && <VaultSettings bridge={bridge} locked={locked} onBusyChange={vaultActivity}/>}
+        {versionExpired && settingsTab === 'usage' && <p className="inline-state">This Aster build has expired. Contributor terms and spending configuration are unavailable until you update. You can still review pending charges.</p>}
         <div hidden={settingsTab !== 'personalization'}><Personalization bridge={bridge} locked={locked} onNavigationBlockedChange={profileNavigation}/></div>
-        <section hidden={settingsTab !== 'customize'} className="settings-section"><h3>Customize workspace</h3><p>Skills and Plugins have a full-page local workspace. Opening it preserves the chat, its draft, classification and temporary attachments. Personalization stays separately in Settings and is never used to generate a package.</p><p>Save or clear any changed Personalization before opening Customize. Alternatively, explicitly close Settings to discard unsaved profile edits, then reopen it. A local profile change in progress must finish first.</p><button className="primary-action" disabled={locked || profileNavigationBlocked || workspace === 'customize'} onClick={openCustomize}>Open Customize workspace</button></section>
+        <section hidden={settingsTab !== 'customize'} className="settings-section"><h3>Addons workspace</h3><p>Skills and Plugins have a full-page local workspace. Opening it preserves the chat, its draft, classification and temporary attachments. Personalization stays separately in Settings and is never used to generate a package.</p><p>Save or clear any changed Personalization before opening Addons. Alternatively, explicitly close Settings to discard unsaved profile edits, then reopen it. A local profile change in progress must finish first.</p><button className="primary-action" disabled={locked || profileNavigationBlocked || workspace === 'customize'} onClick={openCustomize}>Open Addons workspace</button></section>
         <section hidden={settingsTab !== 'about'} className="settings-section"><h3>About Aster</h3><BuildIdentity/><p>Native, installed and live acceptance remain separate.</p><p>Personalization is exclusively local. Skills and imported plugins are inert instructions, not permissions. Context compaction is not available until its provider accounting and migration are qualified.</p><p>The owner-reported flicker remains under investigation. Startup delays are not evidence of a cure.</p><RenderingDiagnostics bridge={bridge}/></section>
-        <div hidden={settingsTab !== 'providers'}>
+        <div hidden={settingsTab !== 'usage'}>
         <section className="settings-section"><h3>Contributor terms and eligibility</h3><p>Terms revision: {status?.contributor.termsRevision ?? 'Unavailable'}. {status?.contributor.accepted ? 'Reviewed locally.' : 'Not yet reviewed.'} {status?.contributor.eligible ? 'Owner eligibility declaration recorded.' : 'Eligibility unconfirmed.'}</p><p>Contributor permits training on inputs and responses. Sensitive, personal and confidential content is prohibited; consent cannot make prohibited content admissible.</p><p>Aster checks public GitHub Releases for a newer stable Windows installer. The check sends no keys or conversations, and never downloads or installs updates.</p><button className="primary-action" disabled={locked || !status || versionExpired} onClick={() => void nativeAction(() => bridge.acceptContributorTerms(), 'The Contributor terms or eligibility review was not accepted.')}>Review terms and eligibility in Windows</button></section>
         <section className="settings-section"><h3>Meta credential</h3><p>{credentialGuidance}</p>{status?.credentialAvailable && <p>Use the Windows dialogue below, or save a generic credential named <code>AsterDesktop/MetaModelAPI/v1</code> in Windows Credential Manager and select Validate key in Windows.</p>}<div className="settings-actions"><button className="primary-action" disabled={locked || !status?.credentialAvailable} onClick={() => void nativeAction(() => bridge.configureCredential(), 'The credential could not be configured. Check the native Windows dialogue.')}>{!status?.credentialAvailable ? 'Credential store unavailable' : status.configured ? 'Change key in Windows' : 'Set up key in Windows'}</button><button className="secondary-action" disabled={locked || Boolean(status?.budget.limitReached) || !status?.configured || !bridge.verifyCredential} onClick={() => void nativeAction(() => bridge.verifyCredential!(), 'Key validation could not be completed. The existing key was not labelled invalid.')}>Validate key in Windows</button><button className="secondary-action" disabled={locked || !status?.configured} onClick={() => void nativeAction(() => bridge.removeCredential(), 'The credential was not removed. Check the native confirmation.')}>Remove key…</button></div></section>
-        <section className="settings-section">
+        <section className="settings-section usage-billing">
           <h3>Provider billing profile</h3>
           <p>{status?.budget.fiscalProfileConfigured && status.budget.configurationExpiresAt != null
             ? `Active through ${displayLocalTime(status.budget.configurationExpiresAt)} (local Windows time).`
-            : 'Not active — complete and confirm the financial review.'} The monthly limit and VAT are set in Usage. Confirm these separate bounds because Meta bills in US dollars.</p>
+            : 'Not active — complete and confirm the financial review.'} The monthly limit and VAT are set below in Monthly spending policy. Confirm these separate bounds because Meta bills in US dollars.</p>
           <p id="budget-expiry-guidance">{status?.budget.configurationMaxUntil != null ? `Choose a future expiry no later than ${displayLocalTime(status.budget.configurationMaxUntil)} (local Windows time).` : 'No financial review window is currently available.'} The profile lasts up to 31 days.</p>
-          <div className="financial-fields">{([['rate','GBP per USD (integer parts per million)'],['margin','Safety margin (basis points)'],['payment','Payment charges (basis points)']] as const).map(([field,label]) => <label key={field}>{label}<input inputMode="numeric" value={budgetFields[field]} onChange={event => setBudgetFields(current => ({ ...current, [field]: event.target.value }))} disabled={locked}/></label>)}
-          <label>Valid until (local Windows time; maximum 31 days)<input type="datetime-local" min={localDateTime(Math.floor(Date.now() / 1000) + 60)} max={localDateTime(status?.budget.configurationMaxUntil)} aria-describedby="budget-expiry-guidance" value={budgetFields.validUntil} onChange={event => setBudgetFields(current => ({ ...current, validUntil: event.target.value }))} disabled={locked}/></label></div>
+          <div className="financial-fields">{([['rate','GBP per USD (integer parts per million)'],['margin','Safety margin (basis points)'],['payment','Payment charges (basis points)']] as const).map(([field,label]) => <label key={field}>{label}<input inputMode="numeric" value={budgetFields[field]} onChange={event => setBudgetFields(current => ({ ...current, [field]: event.target.value }))} disabled={locked || versionExpired}/></label>)}
+          <label>Valid until (local Windows time; maximum 31 days)<input type="datetime-local" min={localDateTime(Math.floor(Date.now() / 1000) + 60)} max={localDateTime(status?.budget.configurationMaxUntil)} aria-describedby="budget-expiry-guidance" value={budgetFields.validUntil} onChange={event => setBudgetFields(current => ({ ...current, validUntil: event.target.value }))} disabled={locked || versionExpired}/></label></div>
           <button className="secondary-action" disabled={locked || !status || versionExpired || status.budget.configurationMaxUntil === null} onClick={submitBudget}>Review billing profile in Windows</button>
         </section>
         {Boolean(status?.budget.pending.length) && <section className="settings-section"><h3>Pending request charges</h3><p>Use your Meta statement or dashboard to confirm each charge. This is owner-confirmed reconciliation, not API-measured usage. Each proposal needs a separate native confirmation; no balance reset is available.</p>{status?.budget.pending.map(item => <div className="pending-charge" key={item.requestId}><p>Request: {item.requestId}<br/>Period: {item.period} · Reserved: {formatGbp(item.reservationNanoGbp)} · {item.dispatched ? 'Dispatch may have occurred' : 'Not marked dispatched'}</p><label>Statement-confirmed charge in GBP for {item.requestId}<input inputMode="decimal" value={reconciliationCharges[item.requestId] ?? ''} onChange={event => setReconciliationCharges(current => ({ ...current, [item.requestId]: event.target.value }))} disabled={locked}/></label><button className="secondary-action" disabled={locked} onClick={() => reconcile(item.requestId)}>Review this charge in Windows</button></div>)}</section>}
-        </div><div hidden={settingsTab !== 'usage'}>
           <section className="settings-section">
             <h3>Monthly spending policy</h3>
             <div className="financial-fields">
-              <label>Monthly limit (£)<input inputMode="decimal" value={monthlyAmount} onChange={event => setMonthlyFields(current => ({ ...current, cap: event.target.value }))} disabled={locked}/></label>
-              <label>First warning (% remaining)<input inputMode="decimal" placeholder="10" value={firstRemaining} onChange={event => setMonthlyFields(current => ({ ...current, first: event.target.value }))} disabled={locked}/></label>
-              <label>Second warning (% remaining)<input inputMode="decimal" placeholder="5" value={secondRemaining} onChange={event => setMonthlyFields(current => ({ ...current, second: event.target.value }))} disabled={locked}/></label>
-              <label>UK VAT (%)<input inputMode="decimal" placeholder="20" value={vat} onChange={event => setMonthlyFields(current => ({ ...current, vat: event.target.value }))} disabled={locked}/></label>
+              <label>Monthly limit (£)<input inputMode="decimal" value={monthlyAmount} onChange={event => setMonthlyFields(current => ({ ...current, cap: event.target.value }))} disabled={locked || versionExpired}/></label>
+              <label>First warning (% remaining)<input inputMode="decimal" placeholder="10" value={firstRemaining} onChange={event => setMonthlyFields(current => ({ ...current, first: event.target.value }))} disabled={locked || versionExpired}/></label>
+              <label>Second warning (% remaining)<input inputMode="decimal" placeholder="5" value={secondRemaining} onChange={event => setMonthlyFields(current => ({ ...current, second: event.target.value }))} disabled={locked || versionExpired}/></label>
+              <label>UK VAT (%)<input inputMode="decimal" placeholder="20" value={vat} onChange={event => setMonthlyFields(current => ({ ...current, vat: event.target.value }))} disabled={locked || versionExpired}/></label>
             </div>
             <button className="secondary-action" disabled={locked || !status || versionExpired || status.budget.configurationMaxUntil === null} onClick={submitMonthlyBudget}>Review monthly spending in Windows</button>
           </section>
+          <UsageStatus budget={status?.budget}/>
         </div><div hidden={settingsTab !== 'local'}><section className="settings-section"><h3>Saved conversations</h3><p>Host-owned, encrypted history persists across restarts. Loading it restores processed display content and responses, never original files, approvals, active requests or financial authority. Historical page views are local only; reattach a PDF for another complete native reading. No history import or export is enabled.</p><button className="secondary-action" disabled={locked || !conversation || (historyReadRetry?.id === conversation.id && historyReadRetry.removal === 'unverified')} onClick={() => void removeConversation()}><Icon name="trash" size={15}/> Remove this conversation from history…</button>{historyReadRetry && <button type="button" className="secondary-action" disabled={locked} onClick={() => void retryHistoryRead()}>Refresh saved history</button>}<p>Removal needs native confirmation. Encrypted recovery records remain and disk capacity is not reclaimed. Spending, credentials and file-recovery records are unchanged.</p></section></div>
         </div>
       </div>}

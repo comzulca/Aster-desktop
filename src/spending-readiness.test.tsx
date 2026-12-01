@@ -33,10 +33,12 @@ function fillMonthly(cap = '120') {
 }
 
 describe('recurring monthly spending', () => {
-  it('shows exactly four Usage inputs and sends optional values as native defaults', async () => {
+  it('keeps all four native policy inputs visible in Usage and sends optional values as native defaults', async () => {
     const fake = fakeBridge(unconfigured()); render(<App bridge={fake.bridge}/>);
     const dialog = await openSpending();
-    expect(dialog.getAllByRole('textbox')).toHaveLength(4);
+    const editor = within(dialog.getByRole('heading', { name: 'Monthly spending policy' }).closest('section')!);
+    expect(editor.getAllByRole('textbox')).toHaveLength(4);
+    expect(dialog.getByText('No monthly limit is set. Set one in Monthly spending policy.')).toBeTruthy();
     expect(dialog.getByLabelText('First warning (% remaining)').getAttribute('placeholder')).toBe('10');
     expect(dialog.getByLabelText('Second warning (% remaining)').getAttribute('placeholder')).toBe('5');
     expect(dialog.getByLabelText('UK VAT (%)').getAttribute('placeholder')).toBe('20');

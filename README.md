@@ -74,7 +74,9 @@ Enter keys only through Aster's native Windows credential dialogue. Direct Model
 
 The host re-admits eligible continuation and separately reviews every complete disclosure. Restored history never restores active requests, approvals, temporary originals or grants. Current encrypted payload limits are 64 MiB for transcript history and a separate 128 MiB for processed media; filesystem/ciphertext overhead is distinct. The proposed 4-GiB transcript migration is not active.
 
-The owner confirms a gross GBP ceiling for the London calendar month in Settings → Usage, together with VAT and two warnings (10% and 5% remaining by default). Settings → Providers holds the separate exchange rate, margin and payment-charge profile, valid for at most 31 days. The installed-version deadline, if one is known, is a separate check. Unknown charges retain reservations and block new dispatch until reviewed reconciliation; deletion, restart or changing an alias does not reset spending. This local control does not cap other clients or guarantee Meta's invoice.
+The owner confirms a gross GBP ceiling for the London calendar month in Settings → Usage, together with VAT and two warnings (10% and 5% remaining by default). The same **Usage** page holds the separate exchange rate, safety margin and payment-charge profile, valid for at most 31 days. The monthly indicators show settled spend and availability after reservations from the most recent native status. The installed-version deadline, if one is known, is a separate check. Unknown charges retain reservations and block new dispatch until reviewed reconciliation; deletion, restart or changing an alias does not reset spending. This local control does not cap other clients or guarantee Meta's invoice.
+
+The **Addons** workspace now includes the built-in local Aster_obsidian vault under **Skills** and the account-free [Blender test render](docs/integrations/blender.md) under **Plugins**. Neither opening a card nor viewing monthly usage makes a Meta request.
 
 ## Resource and authority limits
 

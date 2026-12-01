@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { baseline, fakeBridge, saved, selectClassification } from './test-fixtures';
-import type { CustomizationSnapshot, GitHubStatus } from './types';
+import type { BlenderResult, CustomizationSnapshot, GitHubStatus } from './types';
 import { emptyProfile } from './personalization-ui';
 // Vitest deliberately stubs CSS imports in this headless configuration.
 // Inspect authored source, not jsdom dimensions or an installed-paint claim.
@@ -29,9 +29,9 @@ function fixture() {
 }
 async function openWorkspace() {
   await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Customize' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Addons' }));
   expect(screen.queryByRole('tab', { name: 'Skills' })).toBeNull();
-  await userEvent.click(screen.getByRole('button', { name: 'Open Customize workspace' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Open Addons workspace' }));
   await screen.findByText('Aster Builder');
 }
 describe('owner-reference local workspace conformance (T-084/T-088/T-089)', () => {
@@ -42,6 +42,33 @@ describe('owner-reference local workspace conformance (T-084/T-088/T-089)', () =
     expect(styles).toContain('.customization-catalogue ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))');
     expect(styles).toContain('@media(max-width:1200px)'); expect(styles).toContain('@media(max-width:530px)');
     expect(styles).toContain('.customization-page{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}');
+  });
+  it('places Obsidian after Aster Builder and lists Blender with GitHub without launching it', async () => {
+    const fake = fixture();
+    let finish!: (value: BlenderResult) => void;
+    fake.bridge.renderBlenderPreview = vi.fn(() => new Promise<BlenderResult>(resolve => { finish = resolve; }));
+    render(<App bridge={fake.bridge}/>);
+    await screen.findByText('Reply for main_chat');
+    await openWorkspace();
+    const skills = within(screen.getByRole('list', { name: 'Local skills' })).getAllByRole('listitem');
+    expect(skills[0].textContent).toContain('Aster Builder');
+    expect(skills[1].textContent).toContain('Aster_obsidian');
+    await userEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
+    const plugins = within(screen.getByRole('list', { name: 'Local plugins' }));
+    expect(plugins.getByText('GitHub')).toBeTruthy();
+    expect(plugins.getByText('Blender')).toBeTruthy();
+    const opener = plugins.getByRole('button', { name: 'Manage Blender' });
+    await userEvent.click(opener);
+    expect(fake.bridge.renderBlenderPreview).not.toHaveBeenCalled();
+    const manager = screen.getByRole('region', { name: 'Manage Blender' });
+    expect(document.activeElement).toBe(manager);
+    await userEvent.click(within(manager).getByRole('button', { name: 'Render test scene' }));
+    expect(fake.bridge.renderBlenderPreview).toHaveBeenCalledTimes(1);
+    expect((screen.getByRole('button', { name: 'Close Blender' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Return to chat' }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => finish({ installation: 'Blender 4.5', pngBase64: 'iVBORw0KGgo=' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Close Blender' }));
+    expect(document.activeElement).toBe(opener);
   });
   it('excludes profile fields from global capture before any value or selection text is read', () => {
     const capture = appSource.slice(appSource.indexOf('  function captureEdit('), appSource.indexOf('  function captureVisibleSelection('));
@@ -58,11 +85,11 @@ describe('owner-reference local workspace conformance (T-084/T-088/T-089)', () =
     fireEvent.change(screen.getByRole('textbox', { name: 'Message for Aster' }), { target: { value: 'SYNTHETIC_MAIN_DRAFT' } });
     await userEvent.click(screen.getByRole('button', { name: 'Add attachments' })); await screen.findByText('Synthetic retained.txt'); await selectClassification('synthetic');
     await openWorkspace();
-    const workspace = screen.getByRole('main', { name: 'Customize workspace' });
+    const workspace = screen.getByRole('main', { name: 'Addons workspace' });
     expect(workspace.className).toBe('customize-workspace'); expect(screen.queryByRole('dialog')).toBeNull();
-    expect(workspace.querySelector('.customization-subrail h2')?.textContent).toBe('Customize');
-    expect(screen.getByRole('tablist', { name: 'Customization categories' }).getAttribute('aria-orientation')).toBe('vertical');
-    expect(within(screen.getByRole('list', { name: 'Local skills' })).getAllByRole('listitem')).toHaveLength(2);
+    expect(workspace.querySelector('.customization-subrail h2')?.textContent).toBe('Addons');
+    expect(screen.getByRole('tablist', { name: 'Addon categories' }).getAttribute('aria-orientation')).toBe('vertical');
+    expect(within(screen.getByRole('list', { name: 'Local skills' })).getAllByRole('listitem')).toHaveLength(3);
     expect(document.getElementById('main')?.hidden).toBe(true); expect(document.getElementById('main')?.hasAttribute('inert')).toBe(true);
     expect(screen.queryByRole('textbox', { name: 'Message for Aster' })).toBeNull();
     expect(fake.bridge.loadConversation).toHaveBeenCalledExactlyOnceWith({ conversationId: 'main_chat' });
@@ -117,15 +144,15 @@ describe('owner-reference local workspace conformance (T-084/T-088/T-089)', () =
     await userEvent.click(screen.getByRole('button', { name: 'Settings' })); await userEvent.click(screen.getByRole('button', { name: 'Personalization' }));
     await waitFor(() => expect((screen.getByLabelText('Nickname') as HTMLInputElement).disabled).toBe(false));
     fireEvent.change(screen.getByLabelText('Nickname'), { target: { value: 'PRIVATE_UNSAVED_PROFILE_CANARY' } });
-    await userEvent.click(screen.getByRole('button', { name: 'Customize' }));
-    expect((screen.getByRole('button', { name: 'Open Customize workspace' }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Addons' }));
+    expect((screen.getByRole('button', { name: 'Open Addons workspace' }) as HTMLButtonElement).disabled).toBe(true);
     expect(fake.bridge.getCustomization).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Personalization' })); expect(screen.getByDisplayValue('PRIVATE_UNSAVED_PROFILE_CANARY')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Save Personalization' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Customize' }));
-    expect((screen.getByRole('button', { name: 'Open Customize workspace' }) as HTMLButtonElement).disabled).toBe(true); expect(fake.bridge.getCustomization).not.toHaveBeenCalled();
-    finish!(); await waitFor(() => expect((screen.getByRole('button', { name: 'Open Customize workspace' }) as HTMLButtonElement).disabled).toBe(false));
-    await userEvent.click(screen.getByRole('button', { name: 'Open Customize workspace' })); await screen.findByText('Aster Builder');
+    await userEvent.click(screen.getByRole('button', { name: 'Addons' }));
+    expect((screen.getByRole('button', { name: 'Open Addons workspace' }) as HTMLButtonElement).disabled).toBe(true); expect(fake.bridge.getCustomization).not.toHaveBeenCalled();
+    finish!(); await waitFor(() => expect((screen.getByRole('button', { name: 'Open Addons workspace' }) as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(screen.getByRole('button', { name: 'Open Addons workspace' })); await screen.findByText('Aster Builder');
     expect(screen.queryByDisplayValue('PRIVATE_UNSAVED_PROFILE_CANARY')).toBeNull(); expect(screen.queryByText('PRIVATE_UNSAVED_PROFILE_CANARY')).toBeNull();
     expect(JSON.stringify(vi.mocked(fake.bridge.getCustomization!).mock.calls)).not.toContain('PRIVATE_UNSAVED_PROFILE_CANARY');
     expect(fake.bridge.sendMessage).not.toHaveBeenCalled(); expect(fake.bridge.saveCustomization).not.toHaveBeenCalled();
