@@ -5,10 +5,12 @@ import hashlib
 import io
 import json
 import os
+import secrets
 from pathlib import Path
 import stat
 import subprocess
 import tempfile
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -39,7 +41,21 @@ def validate(data, size, digest):
 
 
 def download(url, size, digest):
-    with urllib.request.urlopen(url, timeout=120) as response:
+    try:
+        response = urllib.request.urlopen(url, timeout=120)
+    except urllib.error.HTTPError as error:
+        if url != ARCHIVE or error.code != 618:
+            raise
+        # GitHub release assets use short-lived signed redirects. Ask the
+        # original pinned URL for a fresh redirect rather than retrying the
+        # expired destination. Do not retry other failures or integrity errors.
+        error.close()
+        fresh = urllib.request.Request(
+            f"{ARCHIVE}?aster_cache_bust={secrets.token_hex(16)}",
+            headers={"Cache-Control": "no-cache"},
+        )
+        response = urllib.request.urlopen(fresh, timeout=120)
+    with response:
         if not response.url.startswith("https://"):
             raise ValueError("Unexpected download protocol")
         return validate(response.read(size + 1), size, digest)
