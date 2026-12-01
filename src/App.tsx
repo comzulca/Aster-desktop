@@ -593,32 +593,37 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
     };
   }, [bridge]);
   useEffect(() => {
-    const boundary = status?.budget.limitReached && status.budget.monthResetsAt;
+    const boundary = status?.budget.monthResetsAt;
     if (!boundary) return;
+    const boundaryMs = boundary * 1000;
     let disposed = false;
     let timer: ReturnType<typeof window.setTimeout> | null = null;
     const schedule = (delay: number) => { timer = window.setTimeout(check, delay); };
     async function check() {
       const previous = statusRef.current;
-      if (disposed || !previous?.budget.limitReached || previous.budget.monthResetsAt !== boundary) return;
+      if (disposed || previous?.budget.monthResetsAt !== boundary) return;
+      const remainingMs = boundaryMs - Date.now();
+      if (remainingMs > 0) { schedule(Math.min(2_000_000_000, remainingMs)); return; }
       if (isLocked() || dictating.current) { schedule(60_000); return; }
       try {
         const value: unknown = await bridge.getStatus();
         if (!validStatus(value)) throw new Error('incompatible_host');
         if (disposed) return;
-        if (statusRef.current !== previous) { schedule(60_000); return; }
+        if (statusRef.current !== previous || isLocked() || dictating.current) { schedule(60_000); return; }
+        // A stale snapshot must not clear an existing hard stop. Wait for the
+        // host to confirm the new month; never reset amounts in the renderer.
+        if (value.budget.monthResetsAt === boundary) { schedule(60_000); return; }
         statusRef.current = value;
         setStatus(value);
         setHostState('ready');
-        if (value.budget.limitReached && value.budget.monthResetsAt === boundary) schedule(60_000);
       } catch {
-        // Preserve the known hard stop if local status could not be checked.
+        // Keep the last verified status if the local read fails.
         if (!disposed) schedule(60_000);
       }
     }
-    schedule(Math.max(1_000, Math.min(2_000_000_000, boundary * 1000 - Date.now())));
+    schedule(Math.max(1_000, Math.min(2_000_000_000, boundaryMs - Date.now())));
     return () => { disposed = true; if (timer !== null) window.clearTimeout(timer); };
-  }, [bridge, status?.budget.limitReached, status?.budget.monthResetsAt]);
+  }, [bridge, status?.budget.monthResetsAt]);
   useEffect(() => {
     let disposed = false; let unsubscribe: (() => void) | undefined;
     void bridge.subscribeClose?.(() => quitRef.current()).then(value => { if (disposed) value(); else unsubscribe = value; }).catch(() => setNotice('Native close notifications are unavailable. Use Quit Aster; no draft was discarded.'));

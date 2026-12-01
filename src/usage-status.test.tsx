@@ -1,11 +1,11 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { UsageStatus } from './UsageStatus';
 import { baseline, fakeBridge } from './test-fixtures';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 const octoberReset = { period: '2026-10', monthResetsAt: Date.UTC(2026, 10, 1) / 1000 };
 
@@ -72,4 +72,34 @@ it('takes a missing-key shortcut to Usage with provider settings above the month
   expect(view.getByLabelText('Monthly limit (£)')).toBeTruthy();
   expect(fake.bridge.configureCredential).not.toHaveBeenCalled();
   expect(fake.bridge.verifyCredential).not.toHaveBeenCalled();
+});
+
+
+it('refreshes open Usage below the cap at London midnight and retries a failed local read', async () => {
+  // 23:00 UTC is midnight in London during British Summer Time.
+  const boundary = Date.UTC(2026, 5, 30, 23);
+  vi.useFakeTimers();
+  vi.setSystemTime(boundary - 2_000);
+  const before = { ...baseline, budget: { ...baseline.budget, period: '2026-06',
+    monthResetsAt: boundary / 1_000, spentNanoGbp: '40000000000', remainingNanoGbp: '49000000000' } };
+  const after = { ...baseline, budget: { ...baseline.budget, period: '2026-07',
+    monthResetsAt: Date.UTC(2026, 6, 31, 23) / 1_000 } };
+  const { bridge } = fakeBridge(before);
+  vi.mocked(bridge.getStatus).mockResolvedValueOnce(before).mockRejectedValueOnce(new Error('unavailable')).mockResolvedValue(after);
+  render(<App bridge={bridge}/>);
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  const settled = () => screen.getByRole('progressbar', { name: 'Settled spending' }).getAttribute('aria-valuetext');
+  expect(settled()).not.toBe('0% used');
+  await act(() => vi.advanceTimersByTimeAsync(1_999));
+  expect(bridge.getStatus).toHaveBeenCalledTimes(1);
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  expect(bridge.getStatus).toHaveBeenCalledTimes(2);
+  expect(settled()).not.toBe('0% used');
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  expect(settled()).toBe('0% used');
+  expect(screen.getByText(/Resets 1 Aug 2026.*00:00/)).toBeTruthy();
+  expect(bridge.getStatus).toHaveBeenCalledTimes(3);
+  expect(bridge.configureMonthlyBudget).not.toHaveBeenCalled();
+  expect(bridge.sendMessage).not.toHaveBeenCalled();
 });
