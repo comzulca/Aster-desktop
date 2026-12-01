@@ -1,0 +1,28 @@
+.usage-status .usage-summary {
+  display: grid;
+  gap: 18px;
+  padding: 16px;
+  border: 1px solid #3b4a51;
+  border-radius: 12px;
+  background: #191f22;
+}
+.usage-status .usage-summary p { margin: 0; }
+.usage-meter { display: grid; gap: 7px; --usage-meter-fill: #9bd6ee; }
+.usage-meter[data-tone="warning"] { --usage-meter-fill: #efc27d; }
+.usage-meter[data-tone="critical"] { --usage-meter-fill: #f0a9a7; }
+.usage-meter-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 13px; }
+.usage-meter-heading > span { font-variant-numeric: tabular-nums; }
+.usage-meter progress {
+  display: block; width: 100%; height: 8px; appearance: none;
+  overflow: hidden; border: 0; border-radius: 99px; background: #37434a;
+  color: var(--usage-meter-fill);
+}
+.usage-meter progress::-webkit-progress-bar { background: #37434a; }
+.usage-meter progress::-webkit-progress-value { background: var(--usage-meter-fill); border-radius: 99px; }
+.usage-meter progress::-moz-progress-bar { background: var(--usage-meter-fill); border-radius: 99px; }
+.usage-meter-amount { font-size: 12px; color: #bfd0da; }
+.usage-limit-state { font-weight: 650; }
+.usage-billing .financial-fields input { border-radius: 7px; }
+@media (forced-colors: active) {
+  .usage-meter progress { appearance: auto; }
+}

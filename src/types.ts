@@ -147,6 +147,8 @@ export interface RenderTraceSnapshot {
   events: RenderTraceEvent[];
   webview2DetailEventsAvailable: boolean;
 }
+export interface BlenderResult { installation: string; pngBase64: string }
+
 export interface ReleaseCheckSnapshot {
   protocolVersion: 1;
   latestCheck: 'not_checked' | 'no_newer_installer' | 'newer_installer_observed' | 'unavailable';
@@ -154,6 +156,7 @@ export interface ReleaseCheckSnapshot {
 }
 
 export interface Bridge extends ObsidianBridge {
+  renderBlenderPreview?(): Promise<BlenderResult>;
   getReleaseCheckStatus?(): Promise<ReleaseCheckSnapshot>;
   subscribeSpeechPhase?(callback: (phase: { sessionId: string; phase: 'recording' | 'transcribing' }) => void): Promise<() => void>;
   startSpeechCapture?(sessionId: string): Promise<string>;

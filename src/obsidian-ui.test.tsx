@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { fakeBridge } from './test-fixtures';
@@ -189,14 +189,20 @@ describe('Aster_obsidian manual vault', () => {
     expect(host.getObsidianStatus).not.toHaveBeenCalled();
     expect(host.listObsidianNotes).not.toHaveBeenCalled();
     fireEvent.click(button('Settings'));
-    fireEvent.click(button('Aster_obsidian'));
+    expect(screen.queryByRole('button', { name: 'Aster_obsidian' })).toBeNull();
+    fireEvent.click(button('Addons'));
+    await waitFor(() => expect(button('Open Addons workspace').disabled).toBe(false));
+    fireEvent.click(button('Open Addons workspace'));
+    expect(host.getObsidianStatus).not.toHaveBeenCalled();
+    fireEvent.click(button('Manage vault'));
     await screen.findByText('No vault is connected.');
     fireEvent.click(button('Choose vault in Windows'));
     await screen.findByText('Selected vault: Vault');
     const input = screen.getByLabelText('New note contents');
     fireEvent.change(input, { target: { value: 'SYNTHETIC_LOCAL_CANARY' } });
     expect(host.createObsidianNote).not.toHaveBeenCalled();
-    fireEvent.click(button('Close dialogue'));
+    fireEvent.click(button('Close vault controls'));
+    fireEvent.click(button('Return to chat'));
     expect((screen.getByRole('textbox', { name: 'Message for Aster' }) as HTMLTextAreaElement).value).toBe(chat);
     expect(fake.bridge.sendMessage).not.toHaveBeenCalled();
     expect(host.listObsidianNotes).not.toHaveBeenCalled();

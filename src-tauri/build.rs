@@ -24,6 +24,7 @@ fn main() {
             "read_obsidian_note",
             "create_obsidian_topic",
             "create_obsidian_note",
+            "render_blender_preview",
             "get_github_status",
             "begin_github_connection",
             "poll_github_connection",
