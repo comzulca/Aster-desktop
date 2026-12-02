@@ -1,6 +1,6 @@
 # Source checks and Windows engineering builds
 
-For the 23 November v0.2.5 baseline, the [build and security review](qa/SECURITY-REVIEW-V025-20261123.md) records the source, run, installer hash and outstanding tests for `a8d6123`. The [verified 0.2.5.2 engineering build](ENGINEERING-STATUS.md#30-november-2026-v0252-engineering-build) retains IPC protocol 6 and financial policy 4. The package uses `0.2.5+2` metadata; the unsigned Windows artifact gate expects a four-part product version of `0.2.5.2`. Read [AGENTS.md](../AGENTS.md) and the [current status](ENGINEERING-STATUS.md) before changes. Resolve build inputs from the pinned declarations and frozen locks.
+For the 23 November v0.2.5 baseline, the [build and security review](qa/SECURITY-REVIEW-V025-20261123.md) records the source, run, installer hash and outstanding tests for `a8d6123`. The [2 December v0.2.5.2 engineering build record](ENGINEERING-STATUS.md#2-december-2026-v0252-engineering-build) retains IPC protocol 6 and financial policy 4. The package uses `0.2.5+2` metadata; the unsigned Windows artifact gate expects a four-part product version of `0.2.5.2`. Read [AGENTS.md](../AGENTS.md) and the [current status](ENGINEERING-STATUS.md) before changes. Resolve build inputs from the pinned declarations and frozen locks.
 
 ## Preparing the v0.2.5 speech resources
 
