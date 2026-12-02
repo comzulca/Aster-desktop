@@ -7,4 +7,6 @@ This port targets primary Aster-desktop main `f6f08bfd824798024b83c354869dacdeae
 - The compaction storage and terminal changes are test-only. Automatic context compaction is not active. The production continuation limits and provider transport are unchanged.
 - The secondary build is reference evidence only. Validate this port on the primary Windows runner, then separately check installed UI, native approval and any authorised live behaviour. The London rollover display and similarly named imported Aster_obsidian card remain follow-up QA cases, not corrected by this scoped port.
 
+**Follow-up, 2 December 2026:** the two QA cases above were addressed separately in [PR #113](https://github.com/comzulca/Aster-desktop/pull/113). See the [primary engineering record](../ENGINEERING-STATUS.md#2-december-2026-v0252-engineering-build) for the exact main build and hosted evidence. The scope of the original port is unchanged; installed acceptance remains separate.
+
 See [setup](../SETUP-AND-USE.md) and the [Blender verification checklist](../integrations/blender.md).
