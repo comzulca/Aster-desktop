@@ -15,6 +15,21 @@
 
 GitHub and CI reported these hashes. This record does not claim an independent download, installation or live Meta acceptance. Earlier v0.2.5.2 packages share the version and filename but have different source and digests. Verify the ZIP and EXE separately and match the full source SHA in **About Aster**. This is an unsigned engineering artifact, not a stable release; runtime automatic context compaction remains inactive.
 
+### 2 December 2026: documentation-only rebuild
+
+[PR #114](https://github.com/comzulca/Aster-desktop/pull/114) changed five Markdown files and no application code. The [separate main push](https://github.com/comzulca/Aster-desktop/actions/runs/46872062611), attempt 1, passed all five jobs. This is a fresh unsigned engineering rebuild of the same runtime, not a new version or fresh installed Windows acceptance. Use the original PR #113 record above when reproducing its exact package; never mix hash values across runs.
+
+| Item | Recorded value |
+| --- | --- |
+| Source shown in About Aster | `2e42f1f0908eed8abdc0c6199c48826d3028a96e` |
+| Package metadata / Windows product version | `0.2.5+2` / `0.2.5.2` |
+| Windows x64 ZIP | [Actions artifact 15598908445](https://github.com/comzulca/Aster-desktop/actions/runs/46872062611/artifacts/15598908445), expires 16 December 2026 at 11:53:57 UTC |
+| ZIP SHA-256 (GitHub Actions metadata) | `036a81189e9b1ce62ae27b290900104f2729b5e3600b2a2981ef9be767491a4f` |
+| Installer | `Aster Desktop_0.2.5+2_x64-setup.exe` (89,747,437 bytes; Authenticode `NotSigned` in CI) |
+| Installer SHA-256 ([CI manifest](https://github.com/comzulca/Aster-desktop/actions/runs/46872062611/job/143437520658)) | `ca5d212f73c6b4aee49bcc6b616ad6911b4cf1f37374817138a316e522f1265d` |
+
+The hashes are reported by GitHub and CI; this is not an independent download or installation. For a later rebuild, verify that run's own repository, commit, ZIP and EXE digests, and confirm the full source commit in **About Aster**. Documentation-only rebuilds do not supersede an existing runtime acceptance receipt.
+
 ## 30 November 2026: v0.2.5.2 engineering build
 
 [PR #108](https://github.com/comzulca/Aster-desktop/pull/108) merged at [`d8c05e333f3aecd0ee564a6aca78ddb44b42bb12`](https://github.com/comzulca/Aster-desktop/commit/d8c05e333f3aecd0ee564a6aca78ddb44b42bb12). The build retains IPC 6 and financial policy 4. **Refresh Projects** reads the catalogue without replaying a creation or assignment. **About Aster** shows the version, build type and complete source commit. The engineering package uses `0.2.5+2` for Windows product version `0.2.5.2`; the stable release lifecycle still uses base version `0.2.5`. There is no live context compaction or stable publication in this build.
