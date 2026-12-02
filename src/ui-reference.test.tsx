@@ -70,6 +70,31 @@ describe('owner-reference local workspace conformance (T-084/T-088/T-089)', () =
     await userEvent.click(screen.getByRole('button', { name: 'Close Blender' }));
     expect(document.activeElement).toBe(opener);
   });
+  it('distinguishes a same-named local package without changing either entry', async () => {
+    const fake = fixture();
+    const catalogue = await fake.bridge.getCustomization!();
+    vi.mocked(fake.bridge.getCustomization!).mockResolvedValue({
+      ...catalogue, entries: [...catalogue.entries, {
+        id: 'skill:my-local-notes', kind: 'skill', name: 'Aster_obsidian',
+        description: 'Synthetic local instructions', enabled: false, readOnly: false,
+        availability: 'instructions-only', entryRevision: 0,
+      }],
+    });
+    render(<App bridge={fake.bridge}/>);
+    await screen.findByText('Reply for main_chat');
+    await openWorkspace();
+    const names = within(screen.getByRole('list', { name: 'Local skills' })).getAllByText('Aster_obsidian');
+    expect(names).toHaveLength(2);
+    const integrated = within(names[0].closest('li')!);
+    const local = within(names[1].closest('li')!);
+    expect(integrated.getByText('Built-in skill')).toBeTruthy();
+    expect(integrated.getByRole('button', { name: 'Manage vault' })).toBeTruthy();
+    expect(local.getByText('Local package')).toBeTruthy();
+    expect(local.queryByRole('button', { name: 'Manage vault' })).toBeNull();
+    expect(local.getByRole('button', { name: 'Edit Aster_obsidian' })).toBeTruthy();
+    expect(fake.bridge.saveCustomization).not.toHaveBeenCalled();
+    expect(fake.bridge.setCustomizationEnabled).not.toHaveBeenCalled();
+  });
   it('excludes profile fields from global capture before any value or selection text is read', () => {
     const capture = appSource.slice(appSource.indexOf('  function captureEdit('), appSource.indexOf('  function captureVisibleSelection('));
     const profileGuard = capture.indexOf("element.closest('.personalization-page')");

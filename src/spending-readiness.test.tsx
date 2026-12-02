@@ -112,18 +112,27 @@ describe('recurring monthly spending', () => {
     expect(fake.bridge.sendMessage).not.toHaveBeenCalled();
     expect(fake.bridge.verifyCredential).not.toHaveBeenCalled();
   });
-  it('refreshes only the local status at the host-provided calendar boundary', async () => {
+  it('keeps the hard stop until the host confirms a new calendar month', async () => {
+    vi.mocked(Date.now).mockRestore();
     vi.useFakeTimers();
-    const fake = fakeBridge({ ...baseline, availability: 'budget_limit_reached', budget: {
-      ...baseline.budget, limitReached: true, warningLevel: 2, spentNanoGbp: '89000000000', remainingNanoGbp: '0', monthResetsAt: now / 1000 + 2,
-    } });
+    vi.setSystemTime(now);
+    const reset = now / 1000 + 2;
+    const blocked = { ...baseline, availability: 'budget_limit_reached' as const, budget: {
+      ...baseline.budget, limitReached: true, warningLevel: 2 as const,
+      spentNanoGbp: '89000000000', remainingNanoGbp: '0', monthResetsAt: reset,
+    } };
+    const fake = fakeBridge(blocked);
     render(<App bridge={fake.bridge}/>);
     await act(() => vi.advanceTimersByTimeAsync(0));
     expect(screen.getByText(/Provider calls resume no earlier/)).toBeTruthy();
-    vi.mocked(fake.bridge.getStatus).mockResolvedValue(baseline);
+    // A same-period response must not lift the last verified hard stop.
+    vi.mocked(fake.bridge.getStatus).mockResolvedValueOnce({ ...baseline, budget: { ...baseline.budget, monthResetsAt: reset } })
+      .mockResolvedValue({ ...baseline, budget: { ...baseline.budget, period: '2026-11', monthResetsAt: maximum } });
     await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(screen.getByText(/Provider calls resume no earlier/)).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(screen.queryByText(/Provider calls resume no earlier/)).toBeNull();
-    expect(fake.bridge.getStatus).toHaveBeenCalledTimes(2);
+    expect(fake.bridge.getStatus).toHaveBeenCalledTimes(3);
     expect(fake.bridge.sendMessage).not.toHaveBeenCalled();
     expect(fake.bridge.verifyCredential).not.toHaveBeenCalled();
   });
