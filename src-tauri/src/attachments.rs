@@ -732,26 +732,49 @@ mod tests {
                 }
             }
         }
-        // Use the checkout candidate already exercised by workspace's native
-        // fixtures. TEMP is not an admitted root merely because it is writable.
-        // Exact production root admission below remains mandatory; no fallback,
-        // guard relaxation, alias canonicalisation or skipped assertion is used.
-        let directory = std::env::current_dir()
-            .unwrap()
-            .join(format!("aster-workspace-test-{}", new_id().unwrap()));
-        fs::create_dir(&directory).unwrap();
-        let mut fixture = NativeFixture {
-            directory,
-            root: Some(crate::workspace::Workspace::default()),
-            source_created: false,
-            link_created: false,
-        };
-        fixture
-            .root
-            .as_ref()
-            .unwrap()
-            .set_native_root(fixture.directory.clone())
-            .expect("Synthetic attachment fixture must pass production root admission");
+        // Fixture locations vary by Windows runner. Every candidate must
+        // pass the same production root admission; never weaken or skip it.
+        let mut attempts = Vec::new();
+        let mut fixture = [
+            ("checkout", std::env::current_dir().ok()),
+            (
+                "profile",
+                std::env::var_os("USERPROFILE").map(PathBuf::from),
+            ),
+            (
+                "local-data",
+                std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+            ),
+            ("temp", Some(std::env::temp_dir())),
+        ]
+        .into_iter()
+        .filter_map(|(label, base)| base.map(|base| (label, base)))
+        .find_map(|(label, base)| {
+            let directory = base.join(format!("aster-workspace-test-{}", new_id().unwrap()));
+            if let Err(error) = fs::create_dir(&directory) {
+                attempts.push(format!("{label}: create {error}"));
+                return None;
+            }
+            let fixture = NativeFixture {
+                directory,
+                root: Some(crate::workspace::Workspace::default()),
+                source_created: false,
+                link_created: false,
+            };
+            match fixture
+                .root
+                .as_ref()
+                .unwrap()
+                .set_native_root(fixture.directory.clone())
+            {
+                Ok(_) => Some(fixture),
+                Err(error) => {
+                    attempts.push(format!("{label}: {error:?}"));
+                    None // exact, non-recursive cleanup via Drop
+                }
+            }
+        })
+        .unwrap_or_else(|| panic!("No eligible synthetic attachment root: {attempts:?}"));
         let source = fixture.directory.join("synthetic.txt");
         let link = fixture.directory.join("linked.txt");
         let mut original = OpenOptions::new()
