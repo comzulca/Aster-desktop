@@ -1,5 +1,6 @@
 import type { Bridge, StreamEvent } from './types';
 import { validGenerationIntent, validGenerationReceipt } from './generation-ui';
+import { validCalendarIntent } from './calendar-ui';
 
 async function callHost<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) throw new Error('host_unavailable');
@@ -7,6 +8,18 @@ async function callHost<T>(command: string, args?: Record<string, unknown>): Pro
   return invoke<T>(command, args);
 }
 export const nativeBridge: Bridge = {
+  getDriveStatus: () => callHost('get_drive_status'),
+  driveAction: input => callHost('drive_action', { input }),
+  getCalendarStatus: () => callHost('get_calendar_status'),
+  calendarAction: input => { if (!validCalendarIntent(input)) return Promise.reject('calendar_range_invalid'); return callHost('calendar_action', { input }); },
+  getGmailStatus: () => callHost('get_gmail_status'),
+  gmailAction: input => callHost('gmail_action', { input }),
+  getOutlookEmailStatus: () => callHost('get_outlook_email_status'),
+  outlookEmailAction: input => callHost('outlook_email_action', { input }),
+  choosePowerPointPicture: () => callHost('choose_powerpoint_picture'),
+  exportPowerPoint: input => callHost('export_powerpoint', { input }),
+  exportExcelWorkbook: input => callHost('export_excel_workbook', { input }),
+  exportWordDocument: input => callHost('export_word_document', { input }),
   async subscribeSpeechPhase(callback) {
     if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) throw new Error('host_unavailable');
     const { listen } = await import('@tauri-apps/api/event');
@@ -34,6 +47,8 @@ export const nativeBridge: Bridge = {
   },
   getStatus: () => callHost('get_app_status'),
   getReleaseCheckStatus: () => callHost('get_release_check_status'),
+  getScheduledTasks: () => callHost('get_scheduled_tasks'),
+  updateScheduledTasks: input => callHost('update_scheduled_tasks', { input }),
   async subscribe(callback) {
     if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) throw new Error('host_unavailable');
     const { listen } = await import('@tauri-apps/api/event');
@@ -64,6 +79,7 @@ export const nativeBridge: Bridge = {
     return receipt;
   },
   renderBlenderPreview: () => callHost('render_blender_preview'),
+  slackConnector: input => callHost('slack_connector', { input }),
   getGitHubStatus: () => callHost('get_github_status'),
   beginGitHubConnection: () => callHost('begin_github_connection'),
   pollGitHubConnection: () => callHost('poll_github_connection'),

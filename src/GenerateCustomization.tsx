@@ -60,7 +60,7 @@ export function GenerateCustomization({ bridge, kind, locked, onDraft, onClose, 
     try {
       const status: unknown = await bridge.getStatus();
       if (!mounted.current || current.current !== session) return;
-      if (!validStatus(status) || status.credentialValidation !== 'valid') { finish(session, 'Configure and validate a Meta API key in Usage before generating a new conversation. No generation or authentication probe was sent.'); return; }
+      if (!validStatus(status) || status.credentialValidation !== 'valid') { finish(session, 'Configure and validate a OpenAI API key in Usage before generating a new conversation. No generation or authentication probe was sent.'); return; }
       if (status.availability !== 'ready') { finish(session, 'The native provider admission status is not ready. Review Contributor terms, spending and active requests in Settings; no generation was sent.'); return; }
       const unsubscribe = await bridge.subscribe(event => observe(session, event));
       if (!mounted.current || current.current !== session) { unsubscribe(); return; }
@@ -76,7 +76,7 @@ export function GenerateCustomization({ bridge, kind, locked, onDraft, onClose, 
     } catch { if (mounted.current && current.current === session) invalidate('Generation was denied or could not be verified. No draft was accepted; nothing was retried. Check native review and any unresolved spending in Settings.'); }
   }
   return <form className="package-editor generation-editor" onSubmit={event => { event.preventDefault(); void start(); }}>
-    <h4>Generate an inert {kind} draft with Muse Spark</h4>
+    <h4>Generate an inert {kind} draft with GPT-6 Luna</h4>
     <p>Use only synthetic or Contributor-eligible public descriptions. The complete native-authored prompt is reviewed separately and uses the existing terms, authentication and spending policy. No Personalization, GitHub content, existing package or previous conversation is added.</p>
     <p>A fresh ordinary local conversation will retain this description, the generation prompt and the response. Generation is inference, not installation or execution. Only a completed valid response opens an unsaved editor; review it and choose Save separately.</p>
     <label>Description<textarea aria-label="Generation description" rows={5} maxLength={8000} disabled={busy || locked} value={description} onChange={event => setDescription(event.target.value)}/></label>

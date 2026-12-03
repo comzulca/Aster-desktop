@@ -80,6 +80,24 @@
 @media(max-width:1200px){.customization-content{padding:28px}.customization-catalogue ul{grid-template-columns:1fr}.customization-header{align-items:flex-start;flex-direction:column}.customization-header label{max-width:100%}.customization-header input{width:250px}}
 @media(max-width:750px){.app-shell,.app-shell.sidebar-hidden{grid-template-columns:1fr}.brand-slot{height:102px}.composer-zone{width:calc(100% - 20px)}.ready-orb{width:min(var(--reference-orb),40vw,35cqh)}.customize-workspace{grid-template-columns:46px minmax(0,1fr)}.workspace-rail{padding:12px 3px}.workspace-rail .icon-button{width:38px}.customization-page{grid-template-columns:145px minmax(0,1fr)}.customization-subrail{padding:20px 10px}.customization-subrail h2{font-size:18px}.customization-subrail p{margin:24px 3px 0;font-size:10px}.customization-tabs button{font-size:12px;padding:11px 7px;gap:7px}.customization-content{padding:24px 18px}.customization-header h1{font-size:25px}.customization-header p{font-size:12px}.customization-catalogue .package-card{grid-template-columns:32px minmax(0,1fr) auto;padding:18px 0;gap:9px}.package-card .package-emblem{width:32px;height:32px}.package-card .package-copy strong{font-size:14px}}
 @media(max-width:530px){.customization-page{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}.customization-subrail{border-right:0;border-bottom:1px solid #34393b;padding:13px 16px;overflow:visible}.customization-subrail h2{margin:0 0 10px}.customization-tabs{flex-direction:row}.customization-tabs button{flex:1}.customization-subrail>p{display:none}.customization-content{padding:20px 14px}.customization-header input{width:100%}.customization-header label{width:100%}.customization-content>.settings-actions{gap:8px}.customization-content>.settings-actions button{width:100%}}
+.package-creator h2{font-size:20px;font-weight:600;margin:0 0 10px}
+.package-creator h3{font-size:15px;margin:16px 0}
+.package-creator-identity{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:0 16px}
+.package-creator textarea{min-height:0;resize:vertical}
+.package-creator-metadata{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 16px;font-size:13px}
+.package-creator-metadata dt{color:#aeb8bc}
+.package-creator-metadata dd{margin:0;overflow-wrap:anywhere}
+.package-creator details{margin-top:16px}
+.package-creator summary{font-size:13px;cursor:pointer}
+.package-creator label{overflow-wrap:anywhere}
+.package-creator details textarea[readonly],.package-creator .package-creator-source{font-family:monospace}
+.schedule-tasks .schedule-list{list-style:none;margin:14px 0;padding:0}
+.schedule-list li{border-top:1px solid #394044;padding:12px 0;overflow-wrap:anywhere}
+.schedule-list li p{margin:5px 0 10px}
+.schedule-details{white-space:pre-wrap}
+.schedule-editor .schedule-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:0 12px}
+.schedule-editor select{display:block;width:100%;margin-top:7px;padding:13px;background:#111516;color:#f1f3f5;border:1px solid #353d3f;border-radius:8px}
+.schedule-editor textarea{min-height:0}
 .speech-control{position:relative;flex:none}
 .customize-workspace:has(> .workspace-microphone-status){grid-template-rows:auto minmax(0,1fr)}
 .workspace-microphone-status{grid-column:1/-1;margin:0}
@@ -134,10 +152,306 @@
   .main-panel:has(.composer-zone[data-credential-prompt]) .welcome{translate:0 -4.75cqh}
   .main-panel:has(.composer-zone[data-credential-prompt]) .ready-orb{translate:0 -1.05cqh}
   .composer-zone[data-credential-prompt] .credential-notice{margin-bottom:15px}
-  .composer-zone[data-credential-prompt]:not(:focus-within){margin-bottom:5px}
+  .composer-zone[data-credential-prompt]:not(:has(.composer:focus-within)){margin-bottom:5px}
   /* Only the empty, blocked desktop state uses the compact setup prompt. Keep
-     existing guidance readable to assistive technology, and restore it on focus. */
-  .composer-zone[data-credential-prompt]:not(:focus-within)>:is(.message-limit,.composer-hint,.availability){
+     existing guidance readable to assistive technology. Restore it when the
+     editor itself receives focus, not when a shortcut is being clicked. */
+  .composer-zone[data-credential-prompt]:not(:has(.composer:focus-within))>:is(.message-limit,.composer-hint,.availability){
     position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap
+  }
+}
+
+/* v0.2.5.5 orbit theme. The local wallpaper contains scenery only; all text,
+   window controls, and actions remain the real, keyboard-operable UI. */
+.app-shell:has(> .main-panel:not([hidden])) {
+  --orbit-cyan: #48e3ff;
+  --orbit-rail: clamp(218px, 17.6vw, 330px);
+  color: #f3f8ff;
+  position: relative;
+  background: #030a17;
+}
+
+.app-shell > .orbit-wallpaper {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  pointer-events: none;
+}
+
+.app-shell:has(> .main-panel:not([hidden])) > :is(.captionbar, .sidebar, .main-panel) {
+  min-width: 0;
+}
+
+.app-shell:has(> .main-panel:not([hidden])) > .titlebar {
+  background: linear-gradient(90deg, #020910e8, #02071094 53%, #020710e0);
+  border-bottom-color: #182a4070;
+}
+
+.captionbar .caption-controls button {
+  color: #e8f3ff;
+}
+
+.app-shell:has(> .main-panel:not([hidden])) > .sidebar {
+  padding-inline: clamp(12px, 1.38vw, 25px);
+  background: linear-gradient(165deg, #010812fa 5%, #021428f5 54%, #031121fa 100%);
+  border-right: 1px solid #45afff;
+  box-shadow: 1px 0 3px #b3eaff, 1px 0 12px #0089ffb8;
+  z-index: 1;
+}
+
+.app-shell .sidebar .brand-slot {
+  height: clamp(77px, 5.65vw, 108px);
+  align-items: center;
+  transform: none;
+  margin-bottom: 0;
+}
+
+.app-shell .sidebar .brand-image {
+  width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.sidebar .projects-sidebar {
+  padding: 0;
+}
+
+.sidebar .projects-heading {
+  gap: clamp(7px, .65vw, 12px);
+  padding: 0;
+}
+
+.sidebar :is(.projects-toggle, .projects-heading .project-icon, .settings-button) {
+  border: 1px solid #277cb5;
+  background: linear-gradient(155deg, #061729, #03101f);
+  border-radius: 9px;
+  color: #f5f9ff;
+}
+
+.sidebar :is(.projects-toggle, .settings-button) {
+  box-shadow: inset 0 0 10px #1074be70, 0 0 9px #087cff51;
+}
+
+.sidebar :is(.projects-toggle, .projects-heading .project-icon, .settings-button):hover:not(:disabled) {
+  background: #153756;
+  border-color: #5bceff;
+}
+
+.sidebar .projects-toggle {
+  gap: 9px;
+  min-height: 40px;
+  padding-inline: clamp(9px, 1vw, 18px);
+  font-weight: 500;
+}
+
+.sidebar .projects-heading .project-icon {
+  min-width: 38px;
+  min-height: 40px;
+}
+
+.sidebar .clear-project-filter {
+  margin-inline: 0;
+  padding-inline: 2px;
+  color: var(--orbit-cyan);
+  font-weight: 600;
+}
+
+.sidebar .clear-project-filter:hover:not(:disabled) {
+  text-underline-offset: 3px;
+}
+
+.sidebar .projects-line {
+  margin-inline: 2px;
+  color: #eff6ff;
+}
+
+.sidebar .sidebar-footer {
+  border-top-color: transparent;
+  padding-inline: 0;
+  padding-bottom: clamp(14px, 2.2vw, 36px);
+}
+
+.sidebar .sidebar-footer p {
+  margin-inline: 1px;
+  color: #e9f4ff;
+}
+
+.sidebar .settings-button {
+  justify-content: flex-start;
+  min-height: 42px;
+}
+
+.main-panel:has(.content-area .messages) .content-area {
+  background: #041222c9;
+}
+
+.messages .message-text {
+  color: #f3f8ff;
+}
+
+.messages .message-user .message-text {
+  background: #0c233a;
+  border-color: #305674;
+}
+
+/* The latest reference is artwork-first in the empty state. Retain the
+   existing heading for assistive navigation but let the wallpaper be the hero. */
+.main-panel .welcome h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.main-panel .composer-zone {
+  width: calc(100% - clamp(22px, 3.5vw, 60px));
+}
+
+.main-panel .composer {
+  background: linear-gradient(155deg, #05213dea, #071f3bea 60%, #042039e8);
+  border-color: #a9dcff;
+  box-shadow: inset 0 0 13px #3097ef97, 0 0 0 1px #258bff, 0 0 18px #0088ff82;
+}
+
+.main-panel .composer:focus-within {
+  border-color: #eafaff;
+  box-shadow: inset 0 0 14px #4aafffc9, 0 0 0 2px #57baff, 0 0 19px #1b9bffb0;
+}
+
+.main-panel .composer textarea {
+  font-size: clamp(16px, 1.3vw, 24px);
+}
+
+.main-panel .composer textarea::placeholder {
+  color: #e9f5ff;
+}
+
+.main-panel :is(.fixed-model, .effort-trigger) {
+  color: #edf6ff;
+  font-size: clamp(13px, 1vw, 18px);
+}
+
+.main-panel :is(.attachment-button, .speech-button) {
+  color: var(--orbit-cyan);
+}
+
+.main-panel .attachment-button svg {
+  filter: drop-shadow(0 0 3px #139dff80);
+}
+
+.main-panel .send-button {
+  color: #fff;
+  background: #0759ed linear-gradient(145deg, #0759ed, #078cbd);
+}
+
+.main-panel .send-button:hover:not(:disabled) {
+  background: #1767c9;
+}
+
+.main-panel .send-button:disabled {
+  opacity: .58;
+}
+
+.main-panel .credential-notice {
+  justify-content: space-between;
+  margin-inline: 0;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #071a2de8;
+  color: #eef7ff;
+}
+
+.main-panel .credential-notice button {
+  color: #a7ebff;
+}
+
+.main-panel :is(.composer-hint, .availability, .message-limit) {
+  color: #ecf6ff;
+  text-shadow: 0 1px 3px #02060c, 0 0 4px #02060c;
+}
+
+.main-panel .message-limit.over-limit {
+  color: #ffd0a9;
+}
+
+@media (min-width: 751px) {
+  .app-shell:not(.sidebar-hidden):has(> .main-panel:not([hidden])) {
+    grid-template-columns: var(--orbit-rail) minmax(0, 1fr);
+  }
+
+  .main-panel .composer {
+    padding: clamp(18px, 1.45vw, 26px) clamp(17px, 1.9vw, 34px);
+    border-radius: clamp(25px, 2.1vw, 38px);
+  }
+
+  .main-panel .composer textarea {
+    min-height: clamp(75px, 11vw, 128px);
+  }
+}
+
+@media (min-width: 1101px) {
+  /* Decorative arc is limited to the empty desktop chat. It never clips
+     the real navigation or sits above menus/dialogs. */
+  .app-shell:not(.sidebar-hidden):has(> .main-panel:not([hidden]) .welcome) > .sidebar {
+    border-right-color: transparent;
+    box-shadow: none;
+  }
+
+  .app-shell:not(.sidebar-hidden):has(> .main-panel:not([hidden]) .welcome)::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 calc(var(--orbit-rail) - 1px);
+    width: clamp(54px, 4.6vw, 84px);
+    border-left: 2px solid #a8e5ff;
+    border-top-left-radius: 100% clamp(150px, 24vh, 240px);
+    filter: drop-shadow(0 0 3px #46c6ff) drop-shadow(0 0 8px #147eff);
+    pointer-events: none;
+    z-index: 2;
+  }
+}
+
+@media (max-height: 700px) {
+  .main-panel .composer textarea {
+    min-height: 52px;
+  }
+
+  .sidebar .sidebar-footer {
+    padding-bottom: 8px;
+  }
+}
+
+@media (max-width: 750px) {
+  .app-shell > .orbit-wallpaper {
+    object-position: 66% center;
+  }
+
+  .app-shell:has(> .main-panel:not([hidden])) > .sidebar {
+    z-index: 20;
+  }
+}
+
+@media (forced-colors: active) {
+  .app-shell > .orbit-wallpaper,
+  .app-shell:not(.sidebar-hidden):has(> .main-panel:not([hidden]) .welcome)::after { display: none; }
+
+  .app-shell:has(> .main-panel:not([hidden])),
+  .app-shell:has(> .main-panel:not([hidden])) > :is(.titlebar, .sidebar),
+  .main-panel:has(.content-area .messages) .content-area,
+  .main-panel :is(.composer, .credential-notice) {
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: none;
+  }
+
+  .main-panel :is(.composer-hint, .availability, .message-limit) {
+    color: CanvasText;
+    text-shadow: none;
   }
 }

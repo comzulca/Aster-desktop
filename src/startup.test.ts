@@ -14,7 +14,7 @@ const startupStyles = existsSync(startupSource) ? readFileSync(startupSource, 'u
 const rendererCss = readFileSync('src/styles.css', 'utf8');
 const DARK_CANVAS = '#1b1f20';
 const DARK_CANVAS_RGB = 'rgb(27, 31, 32)';
-const ORIGINAL_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost";
+const ENGINEERING_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 const stylesAdded: HTMLStyleElement[] = [];
 const nodesAdded: HTMLElement[] = [];
 
@@ -80,8 +80,8 @@ describe('dark native and pre-module startup surfaces (T-073 / T-074)', () => {
     expect(getComputedStyle(root).display).not.toBe('none');
   });
 
-  it('leaves policy, local-only loading and the existing renderer canvas intact', () => {
-    expect(nativeConfig.app.security.csp).toBe(ORIGINAL_CSP);
+  it('keeps the exact restrictive CSP, local-only loading and renderer canvas', () => {
+    expect(nativeConfig.app.security.csp).toBe(ENGINEERING_CSP);
     expect(nativeConfig.app.security.capabilities).toEqual(['main']);
     expect(rendererCss).toContain(`--canvas:${DARK_CANVAS}`);
     const startup = startupStyles;

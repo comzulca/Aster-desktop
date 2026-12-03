@@ -1,0 +1,58 @@
+.excel-studio { container-type: inline-size; min-width: 0; margin-top: 1.25rem; }
+.excel-studio-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .8rem; }
+.excel-studio-header h2, .excel-preview h3 { margin: 0; }
+.excel-studio-header p { margin: .35rem 0 0; }
+.excel-editor, .excel-preview { border: 1px solid #454d50; border-radius: 12px; padding: 1rem; margin-top: 1rem; min-width: 0; }
+.excel-editor fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: .9rem; }
+.excel-field { display: grid; min-width: 0; gap: .35rem; }
+.excel-field :is(input, select, textarea) {
+  border: 1px solid #50595d;
+  background: #1b2224;
+  border-radius: 7px;
+  color: inherit;
+  width: 100%;
+  min-width: 0;
+  padding: .55rem .65rem;
+  font: inherit;
+}
+.excel-field textarea { resize: vertical; font-family: Consolas, monospace; tab-size: 8; }
+.excel-field p { margin: 0; }
+.excel-workbook-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(110px, 200px); gap: .75rem; }
+.excel-sheet-name { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .75rem; }
+.excel-sheets, .excel-actions { display: flex; flex-wrap: wrap; gap: .55rem; min-width: 0; }
+.excel-sheets button { max-width: 100%; overflow-wrap: anywhere; }
+.excel-sheets button[aria-pressed=true] { border-color: #81c1b7; color: #e5fffa; background: #24443d; }
+.excel-column-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
+.excel-column { border: 1px solid #3b484b; padding: .7rem; border-radius: 8px; display: grid; gap: .4rem; min-width: 0; }
+.excel-column :is(strong, label) { overflow-wrap: anywhere; }
+.excel-column label { font-size: .82rem; color: #c1d0d5; }
+.excel-grid-wrap {
+  --excel-head: #245164;
+  --excel-title: #163342;
+  --excel-tint: #edf4f7;
+  --excel-summary: #d7e8f1;
+  margin-top: .75rem;
+  max-height: 32rem;
+  max-width: 100%;
+  overflow: auto;
+  border: 1px solid #afbfc4;
+  color: #1c2930;
+  background: #fff;
+  border-radius: 5px;
+}
+.excel-grid-wrap.tracker { --excel-head: #206455; --excel-title: #17473c; --excel-tint: #edf6f1; --excel-summary: #d6ede4; }
+.excel-grid { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .92rem; line-height: 1.45; }
+.excel-grid caption { text-align: left; background: var(--excel-title); color: #fff; padding: .65rem .85rem; }
+.excel-grid caption strong, .excel-grid caption span { display: block; overflow-wrap: anywhere; }
+.excel-grid caption strong { font-size: 1.1rem; }
+.excel-grid caption span { margin-top: .23rem; }
+.excel-grid :is(th, td) { padding: .38rem .68rem; min-width: 6.2rem; max-width: 19rem; vertical-align: top; text-align: left; }
+.excel-grid th { position: sticky; top: 0; color: #fff; background: var(--excel-head); overflow-wrap: anywhere; }
+.excel-grid td { white-space: pre-wrap; overflow-wrap: anywhere; border-bottom: 1px solid #dde6e9; }
+.excel-grid .excel-number { text-align: right; font-variant-numeric: tabular-nums; }
+.excel-grid tbody tr:nth-child(even) { background: var(--excel-tint); }
+.excel-grid tfoot { background: var(--excel-summary); font-weight: 700; }
+.excel-grid tfoot td { border-top: 1px solid #80989d; }
+@container (max-width: 590px) {
+  .excel-column-options, .excel-workbook-fields { grid-template-columns: minmax(0, 1fr); }
+}

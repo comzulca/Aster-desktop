@@ -96,3 +96,36 @@ fn os_close_rechecks_authorisation_native_state_and_quiescence() {
     assert_eq!(confirm_close(true, false, 0, false), Err("busy"));
     assert_eq!(confirm_close(true, false, 0, true), Ok(()));
 }
+
+#[test]
+fn main_document_origin_is_exact_and_dev_only() {
+    use tauri::Url;
+
+    for (url, windows, dev, expected) in [
+        ("http://tauri.localhost/#main", true, false, true),
+        ("tauri://localhost/index.html", false, false, true),
+        ("http://localhost:5173/", true, true, true),
+        ("http://localhost:5173/", true, false, false),
+        ("https://example.invalid/", true, true, false),
+        ("https://tauri.localhost/", true, false, false),
+        ("tauri://localhost/index.html", true, false, false),
+        ("http://tauri.localhost/", false, false, false),
+        ("http://localhost:5174/", true, true, false),
+        ("http://tauri.localhost:1234/", true, false, false),
+        (
+            "http://tauri.localhost.example.invalid/",
+            true,
+            false,
+            false,
+        ),
+        ("http://someone@tauri.localhost/", true, false, false),
+        ("file:///tmp/app/index.html", false, true, false),
+        ("about:blank", true, false, false),
+    ] {
+        assert_eq!(
+            super::main_document_origin(&Url::parse(url).unwrap(), windows, dev),
+            expected,
+            "{url}"
+        );
+    }
+}

@@ -143,7 +143,7 @@ describe('bounded inert Skills and Plugins catalogue (T-088/T-089)', () => {
   it('keeps generation and unqualified account management honestly unavailable; import is native intent only', async () => {
     const fake = localFixture(); render(<Customization bridge={fake.bridge} locked={false}/>); await screen.findByText('Aster Builder');
     await userEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
-    expect((screen.getByRole('button', { name: 'Generate with Muse Spark' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Generate with GPT-6 Luna' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Manage account' }) as HTMLButtonElement).disabled).toBe(true);
     await userEvent.click(screen.getByRole('button', { name: 'Import package in Windows' })); await screen.findByText('No catalogue change was made.');
     expect(fake.bridge.importCustomization).toHaveBeenCalledWith({ expectedRevision: 0 }); expect(fake.bridge.sendMessage).not.toHaveBeenCalled();

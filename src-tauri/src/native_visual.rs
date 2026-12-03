@@ -12,6 +12,7 @@ pub(crate) struct VisualPage {
 }
 
 impl VisualPage {
+    #[cfg(test)]
     pub(crate) fn pixel_sha256(&self) -> String {
         use sha2::{Digest, Sha256};
         Sha256::digest(&self.bgra)

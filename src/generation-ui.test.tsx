@@ -85,8 +85,8 @@ describe('Muse-assisted inert drafts are request-bound and explicitly saved (T-0
     const fake = fixture(); let catalogue: CustomizationSnapshot = { revision: 0, entries: [] };
     fake.bridge.getCustomization = vi.fn(async () => structuredClone(catalogue)); fake.bridge.getCustomizationPackage = vi.fn(); fake.bridge.setCustomizationEnabled = vi.fn(); fake.bridge.importCustomization = vi.fn();
     fake.bridge.saveCustomization = vi.fn(async input => { catalogue = { revision: 1, entries: [{ id: `skill:${input.package.slug}`, kind: 'skill', name: input.package.name, description: input.package.description, enabled: false, readOnly: false, availability: 'instructions-only', entryRevision: 1 }] }; });
-    render(<Customization bridge={fake.bridge} locked={false} credentialValidated/>); await waitFor(() => expect((screen.getByRole('button', { name: 'Generate with Muse Spark' }) as HTMLButtonElement).disabled).toBe(false));
-    await userEvent.click(screen.getByRole('button', { name: 'Generate with Muse Spark' })); await start(); await act(async () => { fake.emit('content', JSON.stringify(draft)); fake.emit('terminal', 'completed'); });
+    render(<Customization bridge={fake.bridge} locked={false} credentialValidated/>); await waitFor(() => expect((screen.getByRole('button', { name: 'Generate with GPT-6 Luna' }) as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(screen.getByRole('button', { name: 'Generate with GPT-6 Luna' })); await start(); await act(async () => { fake.emit('content', JSON.stringify(draft)); fake.emit('terminal', 'completed'); });
     await screen.findByDisplayValue(draft.instructions); expect(fake.bridge.saveCustomization).not.toHaveBeenCalled(); expect(fake.bridge.setCustomizationEnabled).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Save package revision' })); await screen.findByText('A new immutable package revision was saved. No execution authority was granted.');
     expect(fake.bridge.saveCustomization).toHaveBeenCalledWith({ expectedRevision: 0, package: draft }); expect(fake.bridge.setCustomizationEnabled).not.toHaveBeenCalled(); expect(document.querySelector('.customization-page script')).toBeNull();
@@ -94,7 +94,7 @@ describe('Muse-assisted inert drafts are request-bound and explicitly saved (T-0
   it.each(['missing','unverified','invalid','unavailable'] as const)('fresh %s proof denies generation before subscribing or creating its conversation', async credentialValidation => {
     const fake = fixture(); vi.mocked(fake.bridge.getStatus).mockResolvedValue({ ...baseline, credentialValidation, configured: credentialValidation !== 'missing', availability: 'needs_credential' });
     render(<GenerateCustomization bridge={fake.bridge} kind="skill" locked={false} onDraft={fake.onDraft} onClose={fake.onClose} onBusyChange={fake.onBusyChange}/>); await description(); await userEvent.click(screen.getByRole('button', { name: 'Review and generate in Windows' }));
-    await screen.findByText(/Configure and validate a Meta API key in Usage/); expect(fake.bridge.subscribe).not.toHaveBeenCalled(); expect(fake.bridge.generateCustomization).not.toHaveBeenCalled(); expect(fake.bridge.cancelMessage).not.toHaveBeenCalled();
+    await screen.findByText(/Configure and validate a OpenAI API key in Usage/); expect(fake.bridge.subscribe).not.toHaveBeenCalled(); expect(fake.bridge.generateCustomization).not.toHaveBeenCalled(); expect(fake.bridge.cancelMessage).not.toHaveBeenCalled();
   });
   it('denies generation when native terms, budget or active-request admission is not ready', async () => {
     const fake = fixture(); vi.mocked(fake.bridge.getStatus).mockResolvedValue({ ...baseline, availability: 'needs_budget', budget: { ...baseline.budget, configured: false } });
@@ -114,7 +114,7 @@ describe('Muse-assisted inert drafts are request-bound and explicitly saved (T-0
     fake.bridge.selectAttachments = vi.fn(async () => [{ id: 'a'.repeat(32), kind: 'text' as const, label: 'Synthetic retained.txt', sourceBytes: 80, processedBytes: 80, pageCount: 0 }]); fake.bridge.removeAttachment = vi.fn(async () => ({ removed: true }));
     render(<App bridge={fake.bridge}/>); await screen.findByText('Reply for main_chat');
     fireEvent.change(screen.getByRole('textbox', { name: 'Message for Aster' }), { target: { value: 'MAIN_DRAFT_RETAINED' } }); await userEvent.click(screen.getByRole('button', { name: 'Add attachments' })); await screen.findByText('Synthetic retained.txt');
-    await userEvent.click(screen.getByRole('button', { name: 'Settings' })); await userEvent.click(screen.getByRole('button', { name: 'Addons' })); await userEvent.click(screen.getByRole('button', { name: 'Open Addons workspace' })); await userEvent.click(await screen.findByRole('button', { name: 'Generate with Muse Spark' })); await start();
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' })); await userEvent.click(screen.getByRole('button', { name: 'Addons' })); await userEvent.click(screen.getByRole('button', { name: 'Open Addons workspace' })); await userEvent.click(await screen.findByRole('button', { name: 'Generate with GPT-6 Luna' })); await start();
     await userEvent.click(screen.getByRole('button', { name: 'Stop generation' })); await waitFor(() => expect(fake.bridge.cancelMessage).toHaveBeenCalledOnce());
     await userEvent.click(screen.getByRole('button', { name: 'Close generation editor' }));
     const before = vi.mocked(fake.bridge.getStatus).mock.calls.length;

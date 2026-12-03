@@ -153,6 +153,15 @@ pub(crate) fn on_window_event(window: &Window, event: &WindowEvent) {
     if matches!(event, WindowEvent::Destroyed) && window.label() == MAIN_WINDOW {
         if let Some(host) = window.try_state::<Host>() {
             host.expiry_shutdown.store(true, Ordering::Release);
+            if let Ok(mut session) = host.gmail.try_lock() {
+                session.disconnect();
+            }
+            if let Ok(mut session) = host.drive.try_lock() {
+                session.disconnect();
+            }
+            if let Ok(mut session) = host.outlook.try_lock() {
+                session.disconnect();
+            }
             if let Ok(mut registry) = host.attachments.try_lock() {
                 registry.invalidate();
             }

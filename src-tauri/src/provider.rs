@@ -76,7 +76,7 @@ impl<'de> Deserialize<'de> for UniqueJson {
     }
 }
 
-fn unique_json(bytes: &[u8]) -> Result<Value, ProviderFailure> {
+pub(crate) fn unique_json(bytes: &[u8]) -> Result<Value, ProviderFailure> {
     serde_json::from_slice::<UniqueJson>(bytes)
         .map(|value| value.0)
         .map_err(|_| ProviderFailure::InvalidContract)
@@ -909,7 +909,7 @@ fn parse_usage(value: &Value) -> Result<TokenUsage, ProviderFailure> {
     })
 }
 
-fn classify_status(status: StatusCode) -> ProviderFailure {
+pub(crate) fn classify_status(status: StatusCode) -> ProviderFailure {
     match status.as_u16() {
         400 => ProviderFailure::InvalidInput,
         401 => ProviderFailure::Authentication,
@@ -932,7 +932,7 @@ fn admit_model_validation(bytes: &[u8]) -> Result<(), ProviderFailure> {
     }
     let value = unique_json(bytes)?;
     if value.as_object().is_none()
-        || value["id"].as_str() != Some(crate::policy::DEFAULT_MODEL)
+        || value["id"].as_str() != Some(Model::MuseSpark.id())
         || value["object"].as_str() != Some("model")
     {
         return Err(ProviderFailure::InvalidContract);

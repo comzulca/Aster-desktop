@@ -26,6 +26,7 @@ const CHILD_PUBLISHER: &str = "publisher";
 const CHILD_INSPECTOR: &str = "inspector";
 const ROOT_PREFIX: &str = "aster-creation-process-test-";
 const MARKER_NAME: &str = "stage-reached.signal";
+const READY_NAME: &str = "stage-reached.ready";
 const RESULT_NAME: &str = "inspection-result.json";
 const TARGET_NAME: &str = "interrupted.txt";
 const FOLLOWUP_NAME: &str = "followup.txt";
@@ -183,10 +184,10 @@ impl ChildGuard {
         self.child.as_mut().expect("child process still owned")
     }
 
-    fn wait_for_marker(&mut self, marker: &Path) {
+    fn wait_for_marker(&mut self, ready: &Path) {
         let deadline = Instant::now() + CHILD_DEADLINE;
         loop {
-            if marker.is_file() {
+            if ready.is_file() {
                 return;
             }
             if let Some(status) = self
@@ -274,7 +275,7 @@ fn parent_orchestrator() {
         let mut publisher = ChildGuard::spawn(CHILD_PUBLISHER, &fixture.path, stage);
         let publisher_process_id = publisher.child_mut().id();
         assert_ne!(publisher_process_id, std::process::id());
-        publisher.wait_for_marker(&marker);
+        publisher.wait_for_marker(&fixture.path.join(READY_NAME));
         let marker_value = std::fs::read_to_string(&marker).expect("read durable stage marker");
         assert_eq!(
             marker_value,
@@ -346,10 +347,12 @@ fn publisher_child() {
     let review = ReviewDocument::proposal(&proposal.diff).expect("bind exact synthetic review");
     let approval = NativeApproval::for_fixture(review.binding_sha256());
 
+    let mut last_stage = None;
     let outcome = workspace.apply_new_file_candidate_with_test_stage(
         &proposal.proposal_id,
         approval,
         |current| {
+            last_stage = StopStage::parse(current);
             if current == stop.as_str() {
                 persist_signal(&marker, current)?;
                 loop {
@@ -359,7 +362,9 @@ fn publisher_child() {
             Ok(())
         },
     );
-    panic!("publisher unexpectedly returned before termination: {outcome:?}");
+    panic!(
+        "publisher returned before termination: target={stop:?}; last stage={last_stage:?}; outcome={outcome:?}"
+    );
 }
 
 fn inspector_child() {
@@ -441,14 +446,78 @@ fn required_stage() -> StopStage {
 }
 
 fn persist_signal(path: &Path, stage: &str) -> Result<(), WorkspaceError> {
+    publish_signal(path, stage, || {})
+}
+
+fn publish_signal(
+    path: &Path,
+    stage: &str,
+    before_ready: impl FnOnce(),
+) -> Result<(), WorkspaceError> {
+    // Only the separate ready path is visible to the parent as a signal.
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(path)
-        .map_err(|_| WorkspaceError::Io)?;
+        .map_err(|error| signal_io_error("open payload", error))?;
     file.write_all(format!("{stage}\n{}\n", std::process::id()).as_bytes())
-        .map_err(|_| WorkspaceError::Io)?;
-    file.sync_all().map_err(|_| WorkspaceError::Io)
+        .map_err(|error| signal_io_error("write payload", error))?;
+    file.sync_all()
+        .map_err(|error| signal_io_error("sync payload", error))?;
+    drop(file);
+    before_ready();
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path.with_file_name(READY_NAME))
+        .map(drop)
+        .map_err(|error| signal_io_error("publish readiness", error))
+}
+
+fn signal_io_error(operation: &str, error: std::io::Error) -> WorkspaceError {
+    eprintln!(
+        "fixture signal {operation}: kind={:?}; os_error={:?}",
+        error.kind(),
+        error.raw_os_error()
+    );
+    WorkspaceError::Io
+}
+
+#[test]
+fn stage_marker_is_invisible_until_published() {
+    let fixture = FixtureRoot::create(StopStage::Created);
+    let marker = fixture.path.join(MARKER_NAME);
+    let ready = fixture.path.join(READY_NAME);
+    let expected = format!("created\n{}\n", std::process::id());
+    publish_signal(&marker, StopStage::Created.as_str(), || {
+        assert!(!ready.exists(), "payload alone must not signal readiness");
+        assert_eq!(
+            std::fs::read_to_string(&marker).expect("read staged payload"),
+            expected
+        );
+    })
+    .expect("publish complete fixture marker");
+    assert!(ready.is_file());
+    assert_eq!(
+        std::fs::read_to_string(&marker).expect("read published payload"),
+        expected
+    );
+}
+
+#[test]
+fn failed_stage_marker_payload_does_not_signal_readiness() {
+    let fixture = FixtureRoot::create(StopStage::Created);
+    let marker = fixture.path.join(MARKER_NAME);
+    std::fs::write(&marker, b"pre-existing marker").expect("seed fixture marker");
+    assert!(matches!(
+        persist_signal(&marker, StopStage::Created.as_str()),
+        Err(WorkspaceError::Io)
+    ));
+    assert!(!fixture.path.join(READY_NAME).exists());
+    assert_eq!(
+        std::fs::read(&marker).expect("read untouched marker"),
+        b"pre-existing marker"
+    );
 }
 
 fn durable_snapshot(root: &Path) -> DurableSnapshot {

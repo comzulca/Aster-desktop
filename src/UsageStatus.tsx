@@ -36,7 +36,7 @@ export function UsageStatus({ budget }: { budget?: AppStatus['budget'] }) {
   const reset = budget?.period != null && budget.monthResetsAt != null ? budget.monthResetsAt * 1000 : null;
   return <section className="settings-section usage-status" aria-labelledby={titleId}>
     <h3 id={titleId}>Monthly usage</h3>
-    <p>Aster's local spending limit. This does not include activity outside Aster or show your Meta balance.</p>
+    <p>Aster's local spending limit. This does not include activity outside Aster or show your provider balance.</p>
     {!budget || reset === null ? <p>Current monthly usage is unavailable.</p>
       : limit === 0n ? <p>No monthly limit is set. Set one in Monthly spending policy.</p>
       : <>

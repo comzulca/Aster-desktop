@@ -13,6 +13,8 @@ use std::{
 
 const RELEASES: &str = "https://api.github.com/repos/comzulca/Aster-desktop/releases";
 const GRACE: u64 = 14 * 86_400;
+// This engineering profile does not start background network requests.
+pub(crate) const STARTUP_DISCOVERY_ENABLED: bool = false;
 const REFRESH: Duration = Duration::from_secs(6 * 3_600);
 const PAGE_SIZE: usize = 100;
 const MAX_PAGES: usize = 4;

@@ -35,11 +35,12 @@ pub(crate) struct CredentialValidation {
     fingerprint: Option<String>,
     state: ValidationState,
     poisoned: bool,
+    domain: Domain,
 }
 
 fn fingerprint(key: &str) -> String {
     let mut hash = Sha256::new();
-    hash.update(b"Aster/Meta/CredentialProof/v1\0");
+    hash.update(b"Aster/OpenAI/CredentialProof/v1\0");
     hash.update(crate::policy::DEFAULT_MODEL.as_bytes());
     hash.update(crate::policy::POLICY_VERSION.to_le_bytes());
     hash.update(b"\0");
@@ -49,10 +50,18 @@ fn fingerprint(key: &str) -> String {
 
 impl CredentialValidation {
     pub(crate) fn open(base: &Path) -> Result<Self, StoreError> {
-        Self::restore(PrivateStore::open(base, Domain::CredentialProof)?)
+        Self::restore_for_domain(
+            PrivateStore::open(base, Domain::OpenAiCredentialProof)?,
+            Domain::OpenAiCredentialProof,
+        )
     }
 
+    #[cfg(test)]
     fn restore(store: PrivateStore) -> Result<Self, StoreError> {
+        Self::restore_for_domain(store, Domain::CredentialProof)
+    }
+
+    fn restore_for_domain(store: PrivateStore, domain: Domain) -> Result<Self, StoreError> {
         let (sequence, head, fingerprint, state) = Self::replay(&store)?;
         Ok(Self {
             store,
@@ -61,6 +70,7 @@ impl CredentialValidation {
             fingerprint,
             state,
             poisoned: false,
+            domain,
         })
     }
 
@@ -223,8 +233,7 @@ impl CredentialValidation {
             return Err(StoreError::Corrupt);
         }
         // Two records for revocation/result and one reserved deletion tombstone.
-        self.store
-            .has_capacity(Domain::CredentialProof, 3 * 1024, 3)
+        self.store.has_capacity(self.domain, 3 * 1024, 3)
     }
 
     pub(crate) fn begin_verification(&mut self, key: &str) -> Result<bool, &'static str> {

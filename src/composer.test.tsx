@@ -125,7 +125,7 @@ describe('explicit fake-host attachment intent/state denial fixtures (T-075/T-07
 
   it('requires validated credentials even for local attachment selection (v0.2.4 T-085)', async () => {
     const fake = attachmentFixture(); vi.mocked(fake.bridge.getStatus).mockResolvedValue({ ...baseline, configured: false, credentialValidation: 'missing', availability: 'needs_credential', capabilities: { ...baseline.capabilities, attachmentImport: true } });
-    render(<App bridge={fake.bridge}/>); await screen.findByText('Set up Meta in Settings before sending.');
+    render(<App bridge={fake.bridge}/>); await screen.findByText('Set up OpenAI in Settings before sending.');
     expect((screen.getByRole('button', { name: 'Add attachments' }) as HTMLButtonElement).disabled).toBe(true);
     await userEvent.click(screen.getByRole('button', { name: 'Add attachments' })); expect(fake.bridge.selectAttachments).not.toHaveBeenCalled();
     expect((screen.getByRole('button', { name: 'Send message' }) as HTMLButtonElement).disabled).toBe(true);
@@ -266,7 +266,7 @@ describe('display-only processed-history references and native local view (T-079
   it('opens processed pages through the closed native local-view intent without restoring or sending originals', async () => {
     const fake = processedFixture(); render(<App bridge={fake.bridge}/>); await ready();
     const button = screen.getByRole('button', { name: `View processed pages for ${fake.item.label}` });
-    expect(screen.getByText(/Reattach the original PDF for another complete native reading/)).toBeTruthy();
+    expect(screen.getByText(/The original PDF is not available in this historical view/)).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Temporary attachments' })).toBeNull();
     await userEvent.click(button);
     await waitFor(() => expect(fake.bridge.viewProcessedAttachment).toHaveBeenCalledExactlyOnceWith({ conversationId: fake.conversation.id, requestId: fake.conversation.entries[0].requestId, attachmentId: fake.item.id }));

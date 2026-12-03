@@ -1,0 +1,61 @@
+.slack-messages{max-height:260px;overflow:auto;padding:0 24px;margin:16px 0}.slack-messages li{padding:8px 0;border-bottom:1px solid #34393b}.slack-messages li p{white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext;margin:0}.slack-messages small{color:#a6afb3}
+
+.outlook-email{border-top:1px solid #3d4649;margin-top:24px;padding-top:20px;max-width:900px}
+.outlook-heading{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px}
+.outlook-heading h2{font-size:20px;font-weight:600;margin:0 0 8px}
+.outlook-heading p,.outlook-form p{margin:0 0 8px}
+.outlook-heading+.outlook-form,.outlook-sign-in,.outlook-mailbox-actions{margin-top:18px}
+.outlook-form label{display:block;margin:0 0 8px;font-size:13px}
+.outlook-form>input,.outlook-search input{box-sizing:border-box;width:100%;max-width:480px;min-width:0}
+.outlook-form>.settings-actions,.outlook-sign-in .settings-actions{margin-top:12px}
+.outlook-mailbox-actions{margin-bottom:18px}
+.outlook-email .settings-actions{flex-wrap:wrap}
+.outlook-search{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.outlook-sign-in kbd,.outlook-code{overflow-wrap:anywhere}
+.outlook-code{font-size:25px;color:#d5edff;letter-spacing:1px;margin:10px 0}
+.outlook-results h3,.outlook-message h3{font-size:16px;margin:18px 0 10px;overflow-wrap:anywhere}
+.outlook-results ul{display:grid;gap:8px;list-style:none;padding:0;margin:12px 0}
+.outlook-result{width:100%;display:grid;gap:5px;text-align:left;overflow-wrap:anywhere;background:#22282a;border:1px solid #414d50;padding:12px 14px}
+.outlook-result span{color:#bac7ce;font-size:12px}
+.outlook-result:hover:not(:disabled){border-color:#7ea5b8}
+.outlook-message{margin:18px 0}
+.outlook-message p,.outlook-message pre{overflow-wrap:anywhere}
+.outlook-message pre{white-space:pre-wrap;background:#1b2022;color:#e8edf0;border:1px solid #414d50;border-radius:9px;padding:14px;font:inherit;line-height:1.55}
+
+.mail-connector{border-top:1px solid #3d4649;margin-top:24px;padding-top:20px;max-width:900px}
+.mail-connector-heading{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px}
+.mail-connector-heading h2{font-size:20px;font-weight:600;margin:0 0 8px}
+.mail-connector-heading p,.mail-connector-form p{margin:0 0 8px}
+.mail-connector-heading~.mail-connector-form,.outlook-sign-in,.mail-connector-actions{margin-top:18px}
+.mail-connector-form label{display:block;margin:0 0 8px;font-size:13px}
+.mail-connector-form>input,.mail-connector-search input{box-sizing:border-box;width:100%;max-width:480px;min-width:0;min-height:36px;background:#191d1e;border:1px solid #4e5a60;border-radius:8px;padding:8px 12px;color:#f1f3f5;font:inherit;font-size:13px}
+.mail-connector-form>.settings-actions,.outlook-sign-in .settings-actions{margin-top:12px}
+.mail-connector-actions{margin-bottom:18px}
+.mail-connector .settings-actions{flex-wrap:wrap}
+.mail-connector-search{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.mailbox-results h3,.mailbox-message h3{font-size:16px;margin:18px 0 10px;overflow-wrap:anywhere}
+.mailbox-results ul{display:grid;gap:8px;list-style:none;padding:0;margin:12px 0}
+.mailbox-result{width:100%;display:grid;gap:5px;text-align:left;overflow-wrap:anywhere;background:#22282a;border:1px solid #414d50;padding:12px 14px}
+.mailbox-result span{color:#bac7ce;font-size:12px}
+.mailbox-result:hover:not(:disabled){border-color:#7ea5b8}
+.mailbox-message{margin:18px 0}
+.mailbox-message p,.mailbox-message pre{overflow-wrap:anywhere}
+.mailbox-message pre{white-space:pre-wrap;background:#1b2022;color:#e8edf0;border:1px solid #414d50;border-radius:9px;padding:14px;font:inherit;line-height:1.55}
+
+.drive-panel{padding-top:20px;border-top:1px solid #3c4649;max-width:1100px;min-width:0}
+.drive-heading{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;margin-bottom:18px}
+.drive-heading h2,.drive-panel h3{font-size:19px;font-weight:600;margin:0 0 8px;overflow-wrap:anywhere}
+.drive-panel p{color:#c2cdd3;font-size:13px;margin:0 0 10px;overflow-wrap:anywhere}
+.drive-panel strong,.drive-panel pre{overflow-wrap:anywhere}
+.drive-panel .drive-actions{flex-wrap:wrap;align-items:center}
+.drive-search{margin:16px 0}
+.drive-search label{display:block;margin-bottom:6px;font-size:13px}
+.drive-search input{box-sizing:border-box;width:min(100%,360px);min-width:0;border:1px solid #526166;border-radius:8px;padding:8px 10px;background:#171c1e;color:#f0f4f6;font:inherit;font-size:13px}
+.drive-listing,.drive-preview{margin-top:20px}
+.drive-listing ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:8px;padding:0;margin:12px 0;list-style:none}
+.drive-listing li{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;min-width:0;background:#202629;border:1px solid #425056;border-radius:8px;padding:10px}
+.drive-file-details{display:grid;gap:5px;min-width:0;font-size:13px}
+.drive-file-details span,.drive-pagination span{color:#bfcbd2;font-size:12px}
+.drive-preview h3{margin-top:12px}
+.drive-preview pre{white-space:pre-wrap;padding:14px;background:#161c1e;border:1px solid #425056;border-radius:8px;font:13px/1.5 Consolas,monospace;max-height:50vh;overflow:auto}
+.drive-panel .inline-state{margin-top:14px}

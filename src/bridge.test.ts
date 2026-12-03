@@ -178,3 +178,16 @@ describe('closed Meta/persistence IPC envelope (T-055)', () => {
     await expect(nativeBridge.shellReady!({ protocolVersion: 1 })).rejects.toThrow('host_unavailable');
   });
 });
+
+it('maps Slack to a single typed host command without a credential or approval parameter', async () => {
+  (window as typeof window & { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__ = {};
+  const { invoke } = await import('@tauri-apps/api/core');
+  const { nativeBridge } = await import('./bridge');
+  const connect = { action: 'connect', workspaceId: 'TEXAMPLE1', channelId: 'CEXAMPLE1' } as const;
+  const send = { action: 'send', sessionId: 'a'.repeat(32), text: 'Synthetic' } as const;
+  await nativeBridge.slackConnector!(connect);
+  await nativeBridge.slackConnector!(send);
+  expect(vi.mocked(invoke).mock.calls).toEqual([
+    ['slack_connector', { input: connect }], ['slack_connector', { input: send }],
+  ]);
+});

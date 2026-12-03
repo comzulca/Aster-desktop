@@ -1,4 +1,4 @@
-//! Host-authored Meta-only persistent display history. Stored display metadata
+//! Host-authored persistent display history, separated by provider/model. Stored display metadata
 //! never grants disclosure, financial authority, approvals or active requests.
 //! Removing visible history is a tombstone; encrypted recovery records remain.
 
@@ -14,6 +14,7 @@ use std::{
 
 const PROVIDER: &str = "meta_model_api";
 const MODEL: &str = "muse-spark-1.3-contributor";
+const LUNA_PROVIDER: &str = "openai_responses_api";
 const MAX_CONVERSATIONS: usize = 128;
 const MAX_TEXT: usize = 512 * 1024;
 const MAX_ENTRIES: usize = 256;
@@ -191,8 +192,10 @@ fn index_validated_entries(
 ) -> Result<HashMap<&str, &Entry>, StoreError> {
     let display = &conversation.display;
     if !matches!(conversation.version, 1 | 2)
-        || conversation.provider != PROVIDER
-        || conversation.model != MODEL
+        || !matches!(
+            (conversation.provider.as_str(), conversation.model.as_str()),
+            (PROVIDER, MODEL) | (LUNA_PROVIDER, crate::policy::DEFAULT_MODEL)
+        )
         || !valid_id(&display.id)
         || display.title.is_empty()
         || display.title.chars().count() > 64
@@ -208,7 +211,8 @@ fn index_validated_entries(
     let mut attachment_ids = HashSet::new();
     let mut processed_total = 0usize;
     for entry in &display.entries {
-        if !valid_id(&entry.id)
+        if (conversation.provider == LUNA_PROVIDER && entry.processed_attachments.is_some())
+            || !valid_id(&entry.id)
             || !valid_id(&entry.request_id)
             || !matches!(entry.role.as_str(), "user" | "assistant")
             || entry.content.contains('\0')
@@ -437,6 +441,13 @@ impl History {
             Event::Snapshot { conversation } => {
                 validate(&conversation)?;
                 if self.removed.contains(&conversation.display.id)
+                    || self
+                        .conversations
+                        .get(&conversation.display.id)
+                        .is_some_and(|previous| {
+                            previous.provider != conversation.provider
+                                || previous.model != conversation.model
+                        })
                     || (!self.conversations.contains_key(&conversation.display.id)
                         && self.conversations.len() >= MAX_CONVERSATIONS)
                 {
@@ -585,7 +596,27 @@ impl History {
         self.store.has_capacity(Domain::History, 8 * 1024 * 1024, 2)
     }
 
+    #[cfg(test)]
     pub(crate) fn create(&mut self, now: u64) -> Result<Conversation, StoreError> {
+        self.create_for(now, PROVIDER, MODEL)
+    }
+
+    pub(crate) fn create_luna(&mut self, now: u64) -> Result<Conversation, StoreError> {
+        self.create_for(now, LUNA_PROVIDER, crate::policy::DEFAULT_MODEL)
+    }
+
+    pub(crate) fn admit_luna(&self, id: &str) -> Result<bool, StoreError> {
+        self.ensure_current()?;
+        let c = self.conversations.get(id).ok_or(StoreError::Denied)?;
+        Ok(c.provider == LUNA_PROVIDER && c.model == crate::policy::DEFAULT_MODEL)
+    }
+
+    fn create_for(
+        &mut self,
+        now: u64,
+        provider: &str,
+        model: &str,
+    ) -> Result<Conversation, StoreError> {
         if self.conversations.len() >= MAX_CONVERSATIONS {
             return Err(StoreError::Capacity);
         }
@@ -598,8 +629,8 @@ impl History {
         self.persist(Event::Snapshot {
             conversation: StoredConversation {
                 version: 2,
-                provider: PROVIDER.to_owned(),
-                model: MODEL.to_owned(),
+                provider: provider.to_owned(),
+                model: model.to_owned(),
                 display: display.clone(),
                 turns: Vec::new(),
                 pending_request: None,
@@ -904,6 +935,19 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_meta_history_is_viewable_but_not_admitted_for_luna() {
+        let mut history = History::memory();
+        let legacy = history.create(1).unwrap();
+        let modern = history.create_luna(2).unwrap();
+        assert_eq!(history.load(&legacy.id).unwrap(), legacy);
+        assert!(!history.admit_luna(&legacy.id).unwrap());
+        assert!(history.admit_luna(&modern.id).unwrap());
+        let restored = History::restore(history.store).unwrap();
+        assert!(!restored.admit_luna(&legacy.id).unwrap());
+        assert!(restored.admit_luna(&modern.id).unwrap());
+    }
 
     #[test]
     fn projects_membership_distinguishes_live_retired_unknown_and_unreadable() {

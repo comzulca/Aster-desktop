@@ -114,7 +114,8 @@ describe('owner-reference local workspace conformance (T-084/T-088/T-089)', () =
     expect(workspace.className).toBe('customize-workspace'); expect(screen.queryByRole('dialog')).toBeNull();
     expect(workspace.querySelector('.customization-subrail h2')?.textContent).toBe('Addons');
     expect(screen.getByRole('tablist', { name: 'Addon categories' }).getAttribute('aria-orientation')).toBe('vertical');
-    expect(within(screen.getByRole('list', { name: 'Local skills' })).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(screen.getByRole('list', { name: 'Local skills' })).getAllByRole('listitem')).toHaveLength(7);
+    expect(within(workspace).getByRole('button', { name: 'View Aster_security_audit' })).toBeTruthy();
     expect(document.getElementById('main')?.hidden).toBe(true); expect(document.getElementById('main')?.hasAttribute('inert')).toBe(true);
     expect(screen.queryByRole('textbox', { name: 'Message for Aster' })).toBeNull();
     expect(fake.bridge.loadConversation).toHaveBeenCalledExactlyOnceWith({ conversationId: 'main_chat' });
@@ -144,7 +145,8 @@ describe('owner-reference local workspace conformance (T-084/T-088/T-089)', () =
     expect(screen.getByRole('tab', { name: 'Plugins' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('searchbox', { name: 'Search plugins' }).getAttribute('value')).toBe('');
     expect(screen.getByText('GitHub')).toBeTruthy();
-    for (const label of ['Gmail','Cloud Environment','Image Gen','Public','System','Install']) expect(screen.queryByText(label, { exact: true })).toBeNull();
+    for (const label of ['Cloud Environment','Image Gen','Public','System','Install']) expect(screen.queryByText(label, { exact: true })).toBeNull();
+    for (const name of ['Gmail', 'Google Drive', 'Outlook Email']) expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Manage account' }) as HTMLButtonElement).disabled).toBe(true);
   });
   it('requires explicit cancellation of an unsaved editor before workspace navigation or hidden chat actions', async () => {

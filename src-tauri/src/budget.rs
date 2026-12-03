@@ -3,6 +3,7 @@
 use crate::{
     admission::opaque_id,
     contributor_policy,
+    luna::{LunaUsage, MAX_RESERVED_NANO_USD},
     private_store::{new_id, Domain, PrivateStore, StoreError},
     provider::TokenUsage,
 };
@@ -122,9 +123,26 @@ impl MonthlyPolicy {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum Tariff {
+    MetaLegacy,
+    LunaStandard20261202,
+}
+
+impl Tariff {
+    fn maximum_usd(self) -> u64 {
+        match self {
+            Self::MetaLegacy => MAX_RESERVE_USD,
+            Self::LunaStandard20261202 => MAX_RESERVED_NANO_USD,
+        }
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Quote {
+    tariff: Tariff,
     configuration: Configuration,
     period: String,
     amount: u64,
@@ -144,6 +162,7 @@ struct Ledger {
     seen: BTreeSet<String>,
     maximum_time: u64,
     bound_exceeded: bool,
+    luna_fiscal: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -153,11 +172,19 @@ enum Event {
         configuration: Configuration,
         reviewed_at: u64,
     },
+    ConfigureLuna {
+        configuration: Configuration,
+        reviewed_at: u64,
+    },
     SetMonthlyPolicy {
         policy: MonthlyPolicy,
         reviewed_at: u64,
     },
     Reserve {
+        request: String,
+    },
+    InvalidateLunaProfile,
+    ReserveLuna {
         request: String,
     },
     Dispatch {
@@ -172,6 +199,10 @@ enum Event {
     Settle {
         request: String,
         usage: TokenUsage,
+    },
+    SettleLuna {
+        request: String,
+        usage: LunaUsage,
     },
     Reconcile {
         request: String,
@@ -418,7 +449,15 @@ impl Ledger {
             Event::Configure {
                 configuration,
                 reviewed_at,
+            }
+            | Event::ConfigureLuna {
+                configuration,
+                reviewed_at,
             } => {
+                let luna = matches!(event, Event::ConfigureLuna { .. });
+                if luna && version != 2 {
+                    return Err(fail());
+                }
                 if !configuration_valid_at_version(configuration, now, version)
                     || now < *reviewed_at
                     || period(*reviewed_at)? != month
@@ -426,6 +465,7 @@ impl Ledger {
                     return Err(fail());
                 }
                 self.configuration = Some(configuration.clone());
+                self.luna_fiscal = luna;
                 self.confirmed_period = Some(month);
             }
             Event::SetMonthlyPolicy {
@@ -446,7 +486,24 @@ impl Ledger {
                 self.monthly_policy = Some(policy.clone());
                 self.lock_if_spent(&month, spent);
             }
-            Event::Reserve { request } => {
+            Event::InvalidateLunaProfile => {
+                if version != 2 {
+                    return Err(fail());
+                }
+                self.luna_fiscal = false;
+            }
+            Event::Reserve { request } | Event::ReserveLuna { request } => {
+                let tariff = if matches!(event, Event::ReserveLuna { .. }) {
+                    if version != 2 || !self.luna_fiscal || self.monthly_policy.is_none() {
+                        return Err(fail());
+                    }
+                    Tariff::LunaStandard20261202
+                } else {
+                    if self.luna_fiscal {
+                        return Err(fail());
+                    }
+                    Tariff::MetaLegacy
+                };
                 let config = self
                     .active_fiscal_configuration(&month, now, version)
                     .ok_or_else(fail)?;
@@ -459,7 +516,7 @@ impl Ledger {
                 {
                     return Err(fail());
                 }
-                let amount = convert(MAX_RESERVE_USD, &config)?;
+                let amount = convert(tariff.maximum_usd(), &config)?;
                 let used = self
                     .spent
                     .get(&month)
@@ -475,6 +532,7 @@ impl Ledger {
                 self.pending.insert(
                     request.clone(),
                     Quote {
+                        tariff,
                         configuration: config,
                         period: month,
                         amount,
@@ -531,21 +589,19 @@ impl Ledger {
                 if !quote.dispatched {
                     return Err(fail());
                 }
-                let charge = usage_cost(usage, &quote.configuration)?;
-                if charge > quote.amount {
+                if quote.tariff != Tariff::MetaLegacy {
                     return Err(fail());
                 }
-                let next = self
-                    .spent
-                    .get(&quote.period)
-                    .copied()
-                    .unwrap_or(0)
-                    .checked_add(charge)
-                    .ok_or_else(fail)?;
-                let period = quote.period.clone();
-                self.spent.insert(period.clone(), next);
-                self.lock_if_spent(&period, next);
-                self.pending.remove(request);
+                let charge = usage_cost(usage, &quote.configuration)?;
+                self.settle_amount(request, charge)?;
+            }
+            Event::SettleLuna { request, usage } => {
+                let quote = self.pending.get(request).ok_or_else(fail)?;
+                if !quote.dispatched || quote.tariff != Tariff::LunaStandard20261202 {
+                    return Err(fail());
+                }
+                let charge = convert(usage.nano_usd().map_err(|_| fail())?, &quote.configuration)?;
+                self.settle_amount(request, charge)?;
             }
             Event::Reconcile { request, charge } => {
                 let quote = self.pending.get(request).ok_or_else(fail)?;
@@ -575,15 +631,39 @@ impl Ledger {
         self.maximum_time = now;
         Ok(())
     }
+
+    fn settle_amount(&mut self, request: &str, charge: u64) -> Result<(), StoreError> {
+        let quote = self.pending.get(request).ok_or_else(fail)?;
+        if charge > quote.amount {
+            return Err(fail());
+        }
+        let next = self
+            .spent
+            .get(&quote.period)
+            .copied()
+            .unwrap_or(0)
+            .checked_add(charge)
+            .ok_or_else(fail)?;
+        let period = quote.period.clone();
+        self.spent.insert(period.clone(), next);
+        self.lock_if_spent(&period, next);
+        self.pending.remove(request);
+        Ok(())
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct ReviewedCharge {
+    tariff: Tariff,
+    account_id: String,
     period: String,
     ceiling_nano_gbp: u64,
     head: String,
 }
 impl ReviewedCharge {
+    pub fn account_id(&self) -> &str {
+        &self.account_id
+    }
     pub fn period(&self) -> &str {
         &self.period
     }
@@ -695,6 +775,7 @@ impl Budget {
             now,
         )
     }
+    #[cfg(test)]
     pub fn configure(
         &mut self,
         config: Configuration,
@@ -709,6 +790,29 @@ impl Budget {
             now,
         )
     }
+    pub fn invalidate_luna_profile(&mut self, now: u64) -> Result<(), StoreError> {
+        self.ensure_current()?;
+        if self.ledger.luna_fiscal {
+            self.commit(Event::InvalidateLunaProfile, now)?;
+        }
+        Ok(())
+    }
+
+    pub fn configure_luna(
+        &mut self,
+        configuration: Configuration,
+        reviewed_at: u64,
+        now: u64,
+    ) -> Result<(), StoreError> {
+        self.commit(
+            Event::ConfigureLuna {
+                configuration,
+                reviewed_at,
+            },
+            now,
+        )
+    }
+
     pub fn validate_monthly_review(
         &self,
         policy: &MonthlyPolicy,
@@ -747,7 +851,19 @@ impl Budget {
         let month = period(now)?;
         Ok(!self.ledger.blocked_periods.contains(&month))
     }
+    #[cfg(test)]
     pub fn review_charge(&self, now: u64) -> Result<ReviewedCharge, StoreError> {
+        self.review_charge_for(now, Tariff::MetaLegacy)
+    }
+
+    pub fn review_luna_charge(&self, now: u64) -> Result<ReviewedCharge, StoreError> {
+        self.review_charge_for(now, Tariff::LunaStandard20261202)
+    }
+
+    fn review_charge_for(&self, now: u64, tariff: Tariff) -> Result<ReviewedCharge, StoreError> {
+        if self.ledger.luna_fiscal != (tariff == Tariff::LunaStandard20261202) {
+            return Err(fail());
+        }
         let month = period(now)?;
         if self.ledger.monthly_policy.is_none()
             || now < self.ledger.maximum_time
@@ -762,7 +878,7 @@ impl Budget {
             .ledger
             .active_fiscal_configuration(&month, now, contributor_policy::record_version(now))
             .ok_or_else(fail)?;
-        let amount = convert(MAX_RESERVE_USD, &config)?;
+        let amount = convert(tariff.maximum_usd(), &config)?;
         let used = self
             .ledger
             .spent
@@ -774,6 +890,8 @@ impl Budget {
             .ok_or_else(fail)?;
         debug_assert!(used >= amount);
         Ok(ReviewedCharge {
+            tariff,
+            account_id: config.account_id.clone(),
             period: month,
             ceiling_nano_gbp: amount,
             head: self.head.clone(),
@@ -785,11 +903,22 @@ impl Budget {
         now: u64,
         reviewed: &ReviewedCharge,
     ) -> Result<(), StoreError> {
-        if self.review_charge(now)? != *reviewed {
+        if self.review_charge_for(now, reviewed.tariff)? != *reviewed {
             return Err(fail());
         }
-        self.reserve(request, now)
+        self.commit(
+            match reviewed.tariff {
+                Tariff::MetaLegacy => Event::Reserve {
+                    request: request.into(),
+                },
+                Tariff::LunaStandard20261202 => Event::ReserveLuna {
+                    request: request.into(),
+                },
+            },
+            now,
+        )
     }
+    #[cfg(test)]
     fn reserve(&mut self, request: &str, now: u64) -> Result<(), StoreError> {
         self.commit(
             Event::Reserve {
@@ -822,6 +951,7 @@ impl Budget {
             now,
         )
     }
+    #[cfg(test)]
     pub fn settle(&mut self, request: &str, usage: TokenUsage, now: u64) -> Result<(), StoreError> {
         self.commit(
             Event::Settle {
@@ -831,6 +961,21 @@ impl Budget {
             now,
         )
     }
+    pub fn settle_luna(
+        &mut self,
+        request: &str,
+        usage: LunaUsage,
+        now: u64,
+    ) -> Result<(), StoreError> {
+        self.commit(
+            Event::SettleLuna {
+                request: request.into(),
+                usage,
+            },
+            now,
+        )
+    }
+
     pub fn reconcile(&mut self, request: &str, charge: u64, now: u64) -> Result<(), StoreError> {
         self.commit(
             Event::Reconcile {
@@ -921,6 +1066,19 @@ impl Budget {
             "originalQuote":request.and_then(|id|self.ledger.pending.get(id)),"boundExceeded":self.ledger.bound_exceeded}),
         )
     }
+    pub fn status_luna(&self, now: u64) -> BudgetStatus {
+        let mut status = self.status(now);
+        if !self.ledger.luna_fiscal {
+            // Keep old aliases only in their durable quote / reconciliation
+            // history. The new provider must get a freshly reviewed alias.
+            status.account_id = None;
+            status.configured = false;
+            status.fiscal_profile_configured = false;
+        }
+        status
+    }
+
+    #[cfg(test)]
     pub fn available(&self, now: u64) -> bool {
         let status = self.status(now);
         !status.limit_reached
@@ -1002,6 +1160,53 @@ mod tests {
         .validate()
         .unwrap()
     }
+    #[test]
+    fn luna_tariff_never_reuses_legacy_configuration_and_survives_replay() {
+        let now = contributor_policy::EXPIRES_AT + 1;
+        let mut b = recurring(now, 1_000);
+        assert!(b.review_luna_charge(now + 1).is_err());
+        let legacy = b.review_charge(now + 1).unwrap();
+        b.reserve_reviewed("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", now + 1, &legacy)
+            .unwrap();
+        b.mark_dispatch("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", now + 2)
+            .unwrap();
+        let mut fresh = config();
+        fresh.valid_until_unix = now + 86_400;
+        b.configure_luna(fresh, now + 3, now + 3).unwrap();
+        assert!(b.review_luna_charge(now + 4).is_err()); // Legacy pending remains authoritative.
+        b.reconcile("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 500, now + 4)
+            .unwrap();
+        let new = b.review_luna_charge(now + 5).unwrap();
+        assert!(b.review_charge(now + 5).is_err());
+        assert!(new.ceiling_nano_gbp > legacy.ceiling_nano_gbp);
+        b.reserve_reviewed("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", now + 5, &new)
+            .unwrap();
+        b.mark_dispatch("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", now + 6)
+            .unwrap();
+        assert!(b
+            .settle("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", usage(), now + 7)
+            .is_err());
+        let measured: LunaUsage = serde_json::from_value(serde_json::json!({
+            "input":100, "output":20, "total":120, "cached":10, "cache_write":5, "reasoning":7
+        }))
+        .unwrap();
+        b.settle_luna("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", measured, now + 7)
+            .unwrap();
+        let mut reopened = Budget::restore(b.store).unwrap();
+        assert!(reopened.status_luna(now + 7).configured);
+        assert!(
+            reopened
+                .status_luna(now + 7)
+                .spent_nano_gbp
+                .parse::<u64>()
+                .unwrap()
+                > 500
+        );
+        reopened.invalidate_luna_profile(now + 8).unwrap();
+        assert!(!reopened.status_luna(now + 8).configured);
+        assert!(reopened.review_luna_charge(now + 8).is_err());
+    }
+
     #[test]
     fn monthly_proposal_applies_uk_defaults_and_rejects_unknown_or_misordered_fields() {
         let intent: MonthlyIntent = serde_json::from_str(r#"{"limitPence":12000}"#).unwrap();

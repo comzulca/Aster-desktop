@@ -110,6 +110,7 @@ jobs:
           rustup toolchain install 1.97.0 --profile minimal
           cargo +1.97.0 test --manifest-path scripts/qa/codec-fixtures/Cargo.toml --locked
           cargo +1.97.0 test --manifest-path scripts/qa/zune-unit-fixtures/Cargo.toml --locked --lib --no-default-features --features std
+          cargo +1.97.0 test --manifest-path scripts/qa/schedule-fixtures/Cargo.toml --locked
 
   windows-host:
     needs: [source-policy, frontend, codec-source-fixtures]

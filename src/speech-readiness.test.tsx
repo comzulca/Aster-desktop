@@ -256,7 +256,7 @@ describe('external and partially saved Windows credentials', () => {
     conversation.entries[1].content = '';
     const fake = fakeBridge(baseline, [conversation]);
     render(<App bridge={fake.bridge}/>);
-    await screen.findByText('Meta reached the output limit before returning visible text. Try a shorter request or a lower reasoning effort.');
+    await screen.findByText('OpenAI reached the output limit before returning visible text. Try a shorter request or a lower reasoning effort.');
     expect(fake.bridge.sendMessage).not.toHaveBeenCalled();
   });
   it('requires a fresh classification when an already classified draft is edited', async () => {
@@ -282,7 +282,7 @@ describe('external and partially saved Windows credentials', () => {
     render(<App bridge={fake.bridge}/>);
     await userEvent.click(await screen.findByRole('button', { name: 'Open Settings' }));
     await userEvent.click(button('Set up key in Windows'));
-    await screen.findByText(/Meta is temporarily unavailable/);
+    await screen.findByText(/OpenAI is temporarily unavailable/);
     expect(button('Change key in Windows').disabled).toBe(false);
     expect(button('Validate key in Windows').disabled).toBe(false);
     expect(fake.bridge.verifyCredential).not.toHaveBeenCalled();
