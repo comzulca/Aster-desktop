@@ -41,20 +41,20 @@ OVERLAY_FIELDS = {
     "upstreamRepositoryOriginal",
 }
 EXPECTED_OVERLAYS = {
-    ("cargo", "selectors", "0.38.0"): {
+    ("cargo", "selectors", "0.41.0"): {
         "ecosystem": "cargo",
         "name": "selectors",
-        "version": "0.38.0",
+        "version": "0.41.0",
         "declaredLicense": "MPL-2.0",
         "repository": "github.com/servo/stylo",
-        "vcsSha1": "572ecba2d1600e7c3d490586692a209faf703baa",
+        "vcsSha1": "34d25f741765a0bdb894f8271852e633299352d8",
         "pathInVcs": "selectors",
         "noticeFile": "Mozilla-MPL-2.0.txt",
         "noticeByteCount": 16726,
         "noticeSha256": "3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04",
         "originKind": "canonical-license-steward",
         "sourceUrl": "https://www.mozilla.org/media/MPL/2.0/index.txt",
-        "packageSourceAccessUrl": "https://github.com/servo/stylo/tree/572ecba2d1600e7c3d490586692a209faf703baa/selectors",
+        "packageSourceAccessUrl": "https://github.com/servo/stylo/tree/34d25f741765a0bdb894f8271852e633299352d8/selectors",
         "upstreamRepositoryOriginal": False,
     },
     ("cargo", "webview2-com", "0.39.1"): {
@@ -666,6 +666,30 @@ def self_test() -> None:
         wrong_vcs = {"git": {"sha1": "0" * 40}, "path_in_vcs": "crates/webview2-com"}
         write_output(vcs_path, (json.dumps(wrong_vcs) + "\n").encode())
         must_fail("wrong overlay VCS", lambda: bind_reviewed_overlay(package, expected))
+
+        # Pin the successor of the retired selectors 0.38.0 archive.
+        mappings, _, _ = load_reviewed_overlays(Path(__file__).resolve().parents[2])
+        if ("cargo", "selectors", "0.38.0") in mappings:
+            raise AssertionError("retired selectors overlay must not be required")
+        selectors = mappings[("cargo", "selectors", "0.41.0")]
+        selectors_package = {
+            "ecosystem": "cargo",
+            "license": "MPL-2.0",
+            "repository": "github.com/servo/stylo",
+            "directory": crate,
+        }
+        for revision, accepted in (
+            ("572ecba2d1600e7c3d490586692a209faf703baa", False),
+            ("34d25f741765a0bdb894f8271852e633299352d8", True),
+        ):
+            record = {"git": {"sha1": revision}, "path_in_vcs": "selectors"}
+            write_output(vcs_path, (json.dumps(record) + "\n").encode())
+            if accepted:
+                notice = bind_reviewed_overlay(selectors_package, selectors)
+                if notice[0] != "Mozilla-MPL-2.0.txt":
+                    raise AssertionError("selectors MPL notice must remain available")
+            else:
+                must_fail("retired selectors VCS", lambda: bind_reviewed_overlay(selectors_package, selectors))
 
         must_fail("wrong target", lambda: generate({}, {}, root, "x86_64-unknown-linux-gnu"))
         root_package = {"id": "root", "source": None}
