@@ -248,7 +248,7 @@ jobs:
                 $code = $LASTEXITCODE
                 $output | ForEach-Object { Write-Host $_ }
                 if ($code -ne 0 -or -not ($output -match '^test result: ok\. 1 passed; 0 failed;') -or
-                    ($paired -and -not ($output -match 'PDF lifecycle overlap: second writer rendezvous completed'))) {
+                    ($paired -and -not ($output -match 'PDF lifecycle overlap: second input rendezvous completed'))) {
                   $failures[$mode]++
                 }
               }
