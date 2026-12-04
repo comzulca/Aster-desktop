@@ -646,7 +646,10 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
     if (dialog) (dialogRef.current?.querySelector<HTMLElement>('[data-default-cancel]') ?? dialogRef.current?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)'))?.focus();
     else if (dialogOpener.current) {
       const previous = dialogOpener.current; dialogOpener.current = null;
-      (previous.isConnected && !previous.closest('[hidden]') && !(previous as HTMLButtonElement).disabled ? previous : workspaceRef.current === 'customize' ? workspaceReturn.current : settingsButton.current)?.focus();
+      const fallback = workspaceRef.current === 'customize' ? workspaceReturn.current : settingsButton.current;
+      [previous, fallback, draftRef.current].find(target => target?.isConnected
+        && !target.closest('[hidden], [inert], [aria-hidden="true"]')
+        && !target.matches(':disabled'))?.focus();
     }
   }, [dialog]);
   useEffect(() => {
@@ -1277,7 +1280,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
         </section>}
       </div>
       <div className="composer-zone" data-credential-prompt={compactCredentialPrompt || undefined}>
-        {!dialog && unreadTasks > 0 && <div className="credential-notice" role="status">
+        {unreadTasks > 0 && <div hidden={Boolean(dialog)} className="credential-notice" role="status">
           <span>{unreadTasks === 1 ? '1 scheduled task is due.' : unreadTasks + ' scheduled tasks are due.'}</span>
           <button type="button" disabled={locked || speechActive} onClick={event => { setSettingsTab('notifications'); openDialog('settings', event.currentTarget); }}>Open Notifications</button>
         </div>}
