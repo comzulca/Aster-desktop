@@ -225,6 +225,32 @@ jobs:
         run: |
           cargo test --manifest-path src-tauri/Cargo.toml --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compare fresh-process PDF lifecycles
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && (steps.complete-rust-fixtures.outcome == 'success' || steps.complete-rust-fixtures.outcome == 'failure') }}
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $case = 'attachment_processing::tests::scoped_pdf_factories_survive_two_successive_apartments'
+          $failures = @{ teardown = 0; held = 0 }
+          try {
+            for ($round = 1; $round -le 8; $round++) {
+              foreach ($mode in @('teardown', 'held')) {
+                if ($mode -eq 'held') { $env:ASTER_PDF_QA_HOLD_MTA = '1' }
+                else { Remove-Item Env:ASTER_PDF_QA_HOLD_MTA -ErrorAction SilentlyContinue }
+                Write-Host ("PDF lifecycle: mode={0} sample={1}/8" -f $mode, $round)
+                $output = @(& cargo test --manifest-path src-tauri/Cargo.toml --locked --lib $case --color never -- --exact --test-threads=1 2>&1)
+                $code = $LASTEXITCODE
+                $output | ForEach-Object { Write-Host $_ }
+                if ($code -ne 0 -or -not ($output -match '^test result: ok\. 1 passed; 0 failed;')) { $failures[$mode]++ }
+              }
+            }
+          } finally {
+            Remove-Item Env:ASTER_PDF_QA_HOLD_MTA -ErrorAction SilentlyContinue
+          }
+          Write-Host ("PDF lifecycle samples failed: teardown={0}/8 held={1}/8" -f $failures.teardown, $failures.held)
+          if ($failures.teardown -gt 0 -or $failures.held -gt 0) { exit 1 }
+          exit 0
       - name: Render the Blender fixture on Windows for connector changes
         if: github.event_name == 'pull_request'
         shell: pwsh

@@ -579,14 +579,27 @@ mod scoped_pdf_factories {
     where
         P0: Param<IOutputStream>,
     {
-        let factory = factory::<DataWriter, IDataWriterFactory>()?;
+        create_data_writer(&data_writer_factory()?, outputstream)
+    }
+
+    pub(super) fn data_writer_factory() -> Result<IDataWriterFactory> {
+        factory::<DataWriter, IDataWriterFactory>()
+    }
+
+    pub(super) fn create_data_writer<P0>(
+        factory: &IDataWriterFactory,
+        outputstream: P0,
+    ) -> Result<DataWriter>
+    where
+        P0: Param<IOutputStream>,
+    {
         // Safety: the pinned generated vtable and Param ABI match exactly. The
         // borrowed parameter lives through the call; successful output transfers
         // ownership once with Type::from_abi, preserving failed/null semantics.
         unsafe {
             let mut result__ = core::mem::zeroed();
-            (Interface::vtable(&factory).CreateDataWriter)(
-                Interface::as_raw(&factory),
+            (Interface::vtable(factory).CreateDataWriter)(
+                Interface::as_raw(factory),
                 outputstream.param().abi(),
                 &mut result__,
             )
@@ -1918,15 +1931,41 @@ mod tests {
             }
         }
 
-        // Exactly two non-overlapping scopes on this ordinary test thread. Only
-        // copyable GUID evidence crosses scopes; no COM factory/object does.
+        // The default fixture keeps the original two-scope teardown. The
+        // separate fresh-process control retains only a balanced outer WinRT
+        // initialization, not any factory or stream, across both scopes.
+        let _outer_apartment = if std::env::var_os("ASTER_PDF_QA_HOLD_MTA").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+        {
+            unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.expect("outer MTA control");
+            Some(Apartment)
+        } else {
+            None
+        };
+
+        // Only copyable GUID evidence crosses the two non-overlapping inner
+        // scopes on this thread; another test may still share the process MTA.
         let mut encoder_ids = [GUID::zeroed(); 2];
-        for encoder_id in &mut encoder_ids {
-            unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.unwrap();
+        for (iteration, encoder_id) in encoder_ids.iter_mut().enumerate() {
+            let require = |stage, error: windows::core::Error| -> ! {
+                panic!(
+                    "PDF factory lifecycle: scope={}, stage={stage}, HRESULT=0x{:08X}",
+                    iteration + 1,
+                    error.code().0 as u32,
+                )
+            };
+            unsafe { RoInitialize(RO_INIT_MULTITHREADED) }
+                .unwrap_or_else(|error| require("runtime-initialization", error));
             let _apartment = Apartment;
-            let stream = new_memory_stream().unwrap();
+            let stream =
+                new_memory_stream().unwrap_or_else(|error| require("memory-stream", error));
             let expected = b"synthetic-scoped-factory";
-            let writer = scoped_pdf_factories::data_writer(&stream).unwrap();
+            let writer = {
+                let factory = scoped_pdf_factories::data_writer_factory()
+                    .unwrap_or_else(|error| require("writer-factory-activation", error));
+                scoped_pdf_factories::create_data_writer(&factory, &stream)
+                    .unwrap_or_else(|error| require("writer-creation", error))
+            };
             writer.WriteBytes(expected).unwrap();
             assert_eq!(
                 writer.StoreAsync().unwrap().join().unwrap() as usize,
