@@ -1,5 +1,19 @@
 # Current engineering status
 
+## 4 December 2026: Luna engineering build
+
+[PR #122](https://github.com/comzulca/Aster-desktop/pull/122) reached `main` at [`7d90f220b5fb0baee290fb04589b3fd2133a9133`](https://github.com/comzulca/Aster-desktop/commit/7d90f220b5fb0baee290fb04589b3fd2133a9133). The [main push run 47424130387](https://github.com/comzulca/Aster-desktop/actions/runs/47424130387), attempt 1, passed all five jobs. The frontend suite passed 403 tests; the default Windows Rust suite reported 616 passed, zero failed and five ignored. The packaged restricted worker passed the synthetic two-page PDF case and the page-limit rejection. The fix preloads the PDF input stream without the WinRT DataWriter activation; it does not replace the Windows renderer.
+
+| Item | Recorded value |
+| --- | --- |
+| Package metadata / Windows product version | `0.2.5+2` / `0.2.5.2` |
+| Windows x64 ZIP | [Actions artifact 15890588424](https://github.com/comzulca/Aster-desktop/actions/runs/47424130387/artifacts/15890588424), expires 18 December 2026 at 21:19:50 UTC |
+| ZIP SHA-256 (GitHub Actions metadata) | `e1b284395b71b10d9999744c3029c2ad52e1b5e8bc44cb9a8401535605448034` |
+| Installer | `Aster Desktop_0.2.5+2_x64-setup.exe` (90,569,865 bytes; Authenticode `NotSigned` in CI) |
+| Installer SHA-256 ([CI manifest](https://github.com/comzulca/Aster-desktop/actions/runs/47424130387/job/145366831135)) | `3c97bda1d4661370fa8479b557fdd3152e0925a55bc78216d2a19649e9a17e2c` |
+
+Verify both hashes and match the full source revision in **About Aster**; earlier packages can share the same name and version. This receipt records CI evidence, not an independent download, installed Windows acceptance, live-provider acceptance or a stable release.
+
 ## 2 December 2026: v0.2.5.2 engineering build
 
 [PR #113](https://github.com/comzulca/Aster-desktop/pull/113) refreshes **Monthly usage** at the London month boundary even below the budget cap, using the native snapshot rather than resetting figures in the UI. It also distinguishes the built-in **Aster_obsidian** vault card from similarly named local packages. All five jobs passed in [main push run 46814394877](https://github.com/comzulca/Aster-desktop/actions/runs/46814394877), attempt 1: 300 frontend tests passed, and the Windows default Rust invocation reported 497 passed, zero failed and five ignored. The native attachment regression that had failed in the original PR run passed on main.
