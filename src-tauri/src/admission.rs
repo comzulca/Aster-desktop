@@ -38,6 +38,10 @@ pub fn opaque_id(value: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+fn openai_key_pattern(text: &str) -> bool {
+    text.split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '-'))
+        .any(|word| word.starts_with("sk-") && word.len() >= 23)
+}
 fn email_pattern(text: &str) -> bool {
     text.split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | ',' | ';'))
         .any(|token| {
@@ -60,6 +64,8 @@ pub fn admissible_text(text: &str) -> bool {
         "llm|",
         "llm_",
         "nvapi-",
+        "sk-proj-",
+        "sk-svcacct-",
         "-----begin private key",
         "-----begin rsa private key",
         "authorization: bearer",
@@ -72,7 +78,9 @@ pub fn admissible_text(text: &str) -> bool {
         "confidential:",
         "sensitive personal data:",
     ];
-    !prohibited.iter().any(|p| lower.contains(p)) && !email_pattern(text)
+    !prohibited.iter().any(|p| lower.contains(p))
+        && !email_pattern(text)
+        && !openai_key_pattern(&lower)
 }
 
 pub fn validate_new_message(class: &str, text: &str) -> Result<DataClass, &'static str> {

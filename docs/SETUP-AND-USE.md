@@ -1,4 +1,17 @@
-# Set up and use Aster v0.2.5.2 engineering build
+# Set up and use Aster Desktop
+
+## Luna engineering candidate
+
+Use the Luna instructions if **About Aster** identifies a build from the Luna candidate. Do not identify a build by the version or installer filename alone: the project retains the package version `0.2.5+2` and Windows version 0.2.5.2. A diagnostic installer from a pull request normally identifies the test-merge checkout, not the pull request branch head.
+
+1. Pick the artifact for the exact GitHub Actions run you want to test. Verify the artifact and extracted executable against their own checksums. Follow the [Windows prerequisites](BUILDING.md#windows-setup-prerequisite), then record the full source commit and build type in **Help → About Aster**. A green workflow or unsigned engineering artifact does not replace installation or live acceptance.
+2. Leave provider credentials unset for local QA. The default profile shows **GPT-6 Luna · Standard**, but live model access is disabled. New chat attachments and automatic context compaction are unavailable. Test Projects, local dictation and other local features with synthetic data; these checks do not send chat requests.
+3. For an upgrade check, use a disposable Windows profile with synthetic legacy data. Reopen a saved Meta conversation and confirm it remains readable locally without becoming Luna context. Check separately that a simulated unresolved Meta reservation remains associated with the original provider and account, and is not cleared by switching profiles. Do not reset protected records or enter real billing data to run these checks.
+4. Live inference is a separate acceptance exercise: the gated Windows profile uses OpenAI Responses for text only. Do not use a Meta key or reuse a credential restricted to another application. A live attempt requires its own approval, eligible content, native disclosure review and budget checks. The default engineering artifact cannot qualify that path.
+
+## Earlier Meta v0.2.5.2 engineering build
+
+The instructions below are retained for the earlier Meta build. In particular, the Meta key, model attachment and background release-check instructions are not setup steps for the Luna engineering candidate.
 
 This guide covers 0.2.5.2 engineering source including the dictation and credential fixes in [PR #87](https://github.com/comzulca/Aster-desktop/pull/87) and the Windows version lifecycle in [PR #90](https://github.com/comzulca/Aster-desktop/pull/90). A previously installed v0.2.5 build may not include these changes. See the [dictation specification](specs/SPEC-0009.md).
 

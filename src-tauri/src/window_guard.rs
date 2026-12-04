@@ -1,5 +1,20 @@
 //! Closed admission for caption intent; no window handle, persistence or egress.
 use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::Url;
+
+// Match the exact app origin selected by the pinned Tauri configuration.
+// Development's Vite origin must never be accepted in a release build.
+pub(crate) fn main_document_origin(url: &Url, windows: bool, dev: bool) -> bool {
+    if !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    matches!(
+        (url.scheme(), url.host_str(), url.port(), windows, dev),
+        ("http", Some("tauri.localhost"), None, true, _)
+            | ("tauri", Some("localhost"), None, false, _)
+            | ("http", Some("localhost"), Some(5173), _, true)
+    )
+}
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Action {

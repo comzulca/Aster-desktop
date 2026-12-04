@@ -23,7 +23,7 @@ function windowButtons() {
   return ['Minimise window', 'Maximise window', 'Close Aster'].map(name => screen.getByRole('button', { name }) as HTMLButtonElement);
 }
 
-describe('v0.2.4 single menu/caption row and transparent attachment glyph (UX-016 / AC-074 / T-084)', () => {
+describe('single menu/caption row and v0.2.5.5 orbit theme (UX-016 / AC-074 / T-084)', () => {
   it('places the four menus, flag and window controls in one row without a separate visible caption', async () => {
     const fake = fakeBridge(); render(<App bridge={fake.bridge}/>); await ready();
     const rows = document.querySelectorAll('.titlebar, .captionbar');
@@ -77,7 +77,7 @@ describe('v0.2.4 single menu/caption row and transparent attachment glyph (UX-01
     expect(fake.bridge.windowAction).not.toHaveBeenCalled();
   });
 
-  it('uses one 44 px shell row and a white glowing plus on the transparent composer surface', async () => {
+  it('keeps the real caption and composer controls on the orbit theme', async () => {
     applyRendererStyles();
     render(<App bridge={fakeBridge().bridge}/>); await ready();
     // CSSOM may canonicalise zero lengths and comma spacing. Admit only the
@@ -85,19 +85,26 @@ describe('v0.2.4 single menu/caption row and transparent attachment glyph (UX-01
     expect(getComputedStyle(document.querySelector('.app-shell')!).gridTemplateRows).toMatch(/^44px minmax\(0(?:px)?,\s*1fr\)$/);
     expect(getComputedStyle(document.querySelector('.titlebar')!).gridRow).toBe('1');
     for (const panel of document.querySelectorAll('.sidebar, .main-panel')) expect(getComputedStyle(panel).gridRow).toBe('2');
+    const wallpaper = document.querySelector<HTMLImageElement>('.orbit-wallpaper')!;
+    expect(wallpaper.getAttribute('src')).toContain('aster-orbit-v0255.webp');
+    expect(wallpaper.getAttribute('aria-hidden')).toBe('true');
+    expect(wallpaper.alt).toBe('');
+    expect(getComputedStyle(wallpaper).pointerEvents).toBe('none');
+    expect(screen.getByRole('heading', { name: 'Ready when you are.' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Aster AI' }).getAttribute('src')).toContain('aster-wordmark-v0255.webp');
     const add = screen.getByRole('button', { name: 'Add attachments' });
     const model = add.nextElementSibling as HTMLElement;
     expect(model.classList.contains('fixed-model')).toBe(true);
-    expect(model.textContent).toBe('Muse Spark 1.3 · Contributor');
+    expect(model.textContent).toBe('GPT-6 Luna · Standard');
     const style = getComputedStyle(add);
     expect(style.backgroundColor).toBe('rgba(0, 0, 0, 0)');
-    expect(style.color).toBe('rgb(255, 255, 255)');
+    expect(style.color).toBe('rgb(72, 227, 255)');
     expect(getComputedStyle(add.querySelector('svg')!).filter).toMatch(/drop-shadow/);
     expect(getComputedStyle(model).marginLeft).toBe('-4px');
     expect(screen.getByRole('button', { name: 'Reasoning effort' }).textContent).toContain('Medium');
     const send = screen.getByRole('button', { name: 'Send message' });
     expect(getComputedStyle(send).width).toBe('44px');
     expect(getComputedStyle(send).height).toBe('44px');
-    expect(getComputedStyle(send).backgroundColor).toBe('rgb(100, 195, 253)');
+    expect(getComputedStyle(send).backgroundColor).toBe('rgb(7, 89, 237)');
   });
 });

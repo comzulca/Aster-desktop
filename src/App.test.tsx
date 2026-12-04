@@ -13,6 +13,15 @@ async function prepare(text = 'A wholly synthetic example') {
   await waitFor(() => expect((screen.getByRole('button', { name: 'Send message' }) as HTMLButtonElement).disabled).toBe(false));
 }
 describe('Aster v0.2 renderer journeys (T-049/T-060/T-061)', () => {
+  it('keeps the source candidate offline and never prompts for a provider key', async () => {
+    const fake = fakeBridge({ ...baseline, configured: false, credentialAvailable: false, credentialValidation: 'missing', availability: 'qualification_required' });
+    const view = render(<App bridge={fake.bridge}/>);
+    expect(await screen.findByText('Live GPT-6 Luna access is disabled in this engineering build.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Send message' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(fake.bridge.configureCredential).not.toHaveBeenCalled();
+    expect(fake.bridge.sendMessage).not.toHaveBeenCalled();
+    view.unmount();
+  });
   it('explains an unreadable credential store without prompting for a replacement key (T-109)', async () => {
     const fake = fakeBridge({ ...baseline, configured: false, credentialAvailable: false, credentialValidation: 'unavailable', availability: 'attention_required' });
     render(<App bridge={fake.bridge}/>);
@@ -43,7 +52,7 @@ describe('Aster v0.2 renderer journeys (T-049/T-060/T-061)', () => {
     await screen.findByText('Reply for history');
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     const settings = within(screen.getByRole('dialog'));
-    expect(settings.getByText(/Contributor terms and spending configuration are unavailable/)).toBeTruthy();
+    expect(settings.getByText(/OpenAI data use and spending configuration are unavailable/)).toBeTruthy();
     expect((settings.getByRole('button', { name: 'Review terms and eligibility in Windows' }) as HTMLButtonElement).disabled).toBe(true);
     expect((settings.getByRole('button', { name: 'Review billing profile in Windows' }) as HTMLButtonElement).disabled).toBe(true);
     expect((settings.getByRole('button', { name: 'Review this charge in Windows' }) as HTMLButtonElement).disabled).toBe(false);
@@ -59,7 +68,7 @@ describe('Aster v0.2 renderer journeys (T-049/T-060/T-061)', () => {
     render(<App bridge={fake.bridge}/>); await ready();
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     await userEvent.click(screen.getByRole('button', { name: 'Review terms and eligibility in Windows' }));
-    await screen.findByText("The Windows date is outside the supported Contributor policy window. Check the local clock.");
+    await screen.findByText("The Windows date is outside the supported provider policy window. Check the local clock.");
     expect(fake.bridge.sendMessage).not.toHaveBeenCalled();
     expect(fake.bridge.configureCredential).not.toHaveBeenCalled();
   });
@@ -68,20 +77,21 @@ describe('Aster v0.2 renderer journeys (T-049/T-060/T-061)', () => {
     render(<App bridge={fake.bridge}/>); await ready();
     await userEvent.click(screen.getByRole('button', { name: 'Help' })); await userEvent.click(screen.getByRole('menuitem', { name: "What's New" }));
     const news = screen.getByRole('dialog', { name: "What's New" });
-    for (const text of [/v0\.2\.5\.2 includes local whisper\.cpp dictation/, /current-key authentication proof/, /Personalization is exclusively local/, /fresh ordinary local conversation retains the description, prompt and response/, /Save and enable remain separate/, /Enable its catalogue preference before Connect/, /Expiry or restart requires deliberate reconnect, not automatic refresh/, /File changes, issues, pull requests and merges remain unavailable/, /Automatic context compaction is unfinished/, /do not establish compositor completeness or a flicker cure/]) expect(within(news).getByText(text)).toBeTruthy();
+    for (const text of [/v0\.2\.5\.2 includes local whisper\.cpp dictation/, /GPT-6 Luna is the default model/, /Personalization is exclusively local/, /Model-assisted package generation is disabled/, /Enable its catalogue preference before Connect/, /Expiry or restart requires deliberate reconnect, not automatic refresh/, /File changes, issues, pull requests and merges remain unavailable/, /Automatic context compaction is unfinished/, /do not establish compositor completeness or a flicker cure/]) expect(within(news).getByText(text)).toBeTruthy();
+    expect(within(news).getByText(/Google Calendar under Plugins.*Aster_security_audit guide under Skills/)).toBeTruthy();
     expect(news.textContent).not.toContain('Branding, caption, send/stop geometry and sky-blue colours are unchanged.');
     await userEvent.click(within(news).getByRole('button', { name: 'Close dialogue' }));
     await userEvent.click(screen.getByRole('button', { name: 'Help' })); await userEvent.click(screen.getByRole('menuitem', { name: 'Documentation' }));
     const documentation = screen.getByRole('dialog', { name: 'Documentation' });
-    expect(within(documentation).getByText(/Main-chat\/model tools, local project reads and file writes/).textContent).toContain('separate GitHub popup supports explicit native-reviewed account/repository selection and bounded file reading only');
+    expect(within(documentation).getByText(/Model tools, mail\/connector context and automatic context compaction are disabled/)).toBeTruthy();
     expect(documentation.textContent).not.toContain('No project reads, file writes, voice, browser, shell, web or model tools are enabled.');
     expect(fake.bridge.sendMessage).not.toHaveBeenCalled(); expect(fake.bridge.createConversation).not.toHaveBeenCalled(); expect(fake.bridge.configureCredential).not.toHaveBeenCalled(); expect(fake.bridge.verifyCredential).not.toHaveBeenCalled();
   });
   it.each([
     ['valid', 'Authentication verified for the configured key; billing and capacity are separate.'],
-    ['unverified', 'Validate the configured Meta API key in Settings before starting a conversation.'],
-    ['invalid', 'Meta did not accept this key. Replace it in Settings before starting a conversation.'],
-    ['missing', 'Configure and validate a Meta API key in Settings before starting a conversation.'],
+    ['unverified', 'Validate the configured OpenAI API key in Settings before starting a conversation.'],
+    ['invalid', 'OpenAI did not accept this key. Replace it in Settings before starting a conversation.'],
+    ['missing', 'Configure and validate a OpenAI API key in Settings before starting a conversation.'],
     ['unavailable', 'Key validation is unavailable. Review Settings; no key has been labelled invalid.'],
   ] as const)('shows %s key proof separately from unverified inference and billing without probing', async (credentialValidation, text) => {
     const fake = fakeBridge({ ...baseline, credentialValidation, configured: credentialValidation !== 'missing', availability: credentialValidation === 'valid' ? 'ready' : 'needs_credential' });
@@ -289,13 +299,13 @@ describe('Aster v0.2 renderer journeys (T-049/T-060/T-061)', () => {
     await waitFor(() => expect((screen.getByRole('menuitem', { name: 'New Chat' }) as HTMLButtonElement).disabled).toBe(false));
   });
   it.each([
-    ['meta_authentication_failed', /Meta did not accept the credential\. Check the key through the native Windows settings/],
-    ['meta_rate_limited', /Meta rate-limited the request\. No automatic retry occurred/],
-    ['data_admission_denied', /The message or prior conversation failed Contributor data admission/],
-    ['contributor_terms_required', /Review the current Contributor terms and account eligibility/],
+    ['meta_authentication_failed', /OpenAI did not accept the credential\. Check the key through the native Windows settings/],
+    ['meta_rate_limited', /OpenAI rate-limited the request\. No automatic retry occurred/],
+    ['data_admission_denied', /The message or prior conversation failed provider data admission/],
+    ['contributor_terms_required', /Review the current OpenAI data use and account eligibility/],
     ['budget_attention_required', /The spending policy needs attention\. Check Settings/],
     ['private_store_capacity', /The protected local store has reached its capacity/],
-    ['model_denied', /This model is not supported\. Only Muse Spark/],
+    ['model_denied', /This model is not supported\. Only GPT-6 Luna/],
     ['reasoning_denied', /Choose Minimal, Low, Medium, High or Extra high reasoning/],
     ['clock_unavailable', /The host cannot validate the current time/],
   ] as const)('displays an actionable local English message for finite %s errors', async (code, message) => {
@@ -335,8 +345,8 @@ describe('Aster v0.2 renderer journeys (T-049/T-060/T-061)', () => {
     await user.keyboard('{Escape}'); expect(document.activeElement).toBe(opener);
     await user.click(screen.getByRole('button', { name: 'Help' })); await user.click(screen.getByRole('menuitem', { name: 'Documentation' }));
     expect(screen.getByRole('dialog', { name: 'Documentation' })).toBeTruthy(); expect(screen.getByText(/encrypted recovery records remain/)).toBeTruthy();
-    expect(screen.getByText(/combined native PDF-original and normalised-image bytes sent inline must fit 16 MiB before base64 encoding; the complete serialised reviewed request must fit 24 MiB/)).toBeTruthy();
-    expect(screen.getByText(/16 MiB cumulative processed content per conversation, including inert text and PNG pages/)).toBeTruthy();
+    expect(screen.getByText(/Chat attachments and automated package generation are unavailable/)).toBeTruthy();
+    expect(screen.getByText(/Older Meta conversations are viewable but never forwarded to OpenAI/)).toBeTruthy();
   });
   it('removes only the selected history record through the native-confirmed bridge', async () => {
     const fake = fakeBridge(baseline, [saved('first', 'Remove me', 2), saved('second', 'Keep me', 1)]); render(<App bridge={fake.bridge}/>); await screen.findByText('Reply for first');

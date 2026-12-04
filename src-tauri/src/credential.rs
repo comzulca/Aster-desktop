@@ -1,9 +1,22 @@
-//! The Meta Model API credential exists only in the trusted native host and the
+//! The OpenAI API credential exists only in the trusted native host and the
 //! current user's Windows Credential Manager. Never put it in a command DTO.
 
 use zeroize::Zeroizing;
 
-const TARGET: &str = "AsterDesktop/MetaModelAPI/v1";
+// Historical fixture identity: visible only to tests, never used for live OpenAI.
+#[cfg(test)]
+pub(crate) const TARGET: &str = "AsterDesktop/MetaModelAPI/v1";
+pub(crate) const OPENAI_TARGET: &str = "AsterDesktop/OpenAIAPI/v1";
+
+#[cfg(any(windows, test))]
+pub(crate) fn valid_openai_key(key: &str) -> bool {
+    key.strip_prefix("sk-").is_some_and(|suffix| {
+        (20..=253).contains(&suffix.len())
+            && suffix
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    })
+}
 
 #[cfg(any(windows, test))]
 fn valid_key(key: &str) -> bool {
@@ -28,9 +41,17 @@ fn valid_key(key: &str) -> bool {
 /// format and native UTF-16LE ASCII passwords, never trim or repair a secret.
 #[cfg(any(windows, test))]
 fn decode_blob(blob: &[u8]) -> Result<Zeroizing<String>, CredentialError> {
+    decode_blob_with(blob, valid_key)
+}
+
+#[cfg(any(windows, test))]
+fn decode_blob_with(
+    blob: &[u8],
+    validate: fn(&str) -> bool,
+) -> Result<Zeroizing<String>, CredentialError> {
     if (8..=256).contains(&blob.len()) && blob.iter().all(u8::is_ascii_graphic) {
         let key = std::str::from_utf8(blob).map_err(|_| CredentialError::Rejected)?;
-        if !valid_key(key) {
+        if !validate(key) {
             return Err(CredentialError::Rejected);
         }
         return Ok(Zeroizing::new(key.to_owned()));
@@ -45,14 +66,22 @@ fn decode_blob(blob: &[u8]) -> Result<Zeroizing<String>, CredentialError> {
         }
         key.push(pair[0] as char);
     }
-    if !valid_key(&key) {
+    if !validate(&key) {
         return Err(CredentialError::Rejected);
     }
     Ok(key)
 }
 
-#[cfg(any(windows, test))]
+#[cfg(test)]
 fn decode_native_password(password: &[u16]) -> Result<Zeroizing<String>, CredentialError> {
+    decode_native_password_with(password, valid_key)
+}
+
+#[cfg(any(windows, test))]
+fn decode_native_password_with(
+    password: &[u16],
+    validate: fn(&str) -> bool,
+) -> Result<Zeroizing<String>, CredentialError> {
     // Validate before creating any String: a fallible UTF-16 conversion can
     // otherwise discard a partially decoded, non-zeroizing secret allocation.
     if !(8..=256).contains(&password.len())
@@ -64,7 +93,7 @@ fn decode_native_password(password: &[u16]) -> Result<Zeroizing<String>, Credent
     for unit in password {
         key.push(*unit as u8 as char);
     }
-    if !valid_key(&key) {
+    if !validate(&key) {
         return Err(CredentialError::Rejected);
     }
     Ok(key)
@@ -83,7 +112,7 @@ fn admit_fixture_password(supplied: Zeroizing<String>) -> Result<(), CredentialE
 /// A validated prompted key stays in this zeroising allocation. Revocation is
 /// host-only and must finish durably before the explicit fixed-target writer.
 /// No key is returned to the caller or supplied to the revocation callback.
-#[cfg(any(windows, test))]
+#[cfg(test)]
 fn save_prompt_after<B, W>(
     supplied: Result<Zeroizing<String>, CredentialError>,
     before_write: B,
@@ -218,6 +247,15 @@ pub(crate) fn fixture_delete(
     native::fixture_delete(target, expected)
 }
 
+#[cfg(windows)]
+pub(crate) fn prompt_slack_bot(
+    owner: usize,
+    workspace: &str,
+    channel: &str,
+) -> Result<Zeroizing<String>, CredentialError> {
+    native::prompt_slack_bot(owner, workspace, channel)
+}
+
 #[cfg(not(windows))]
 mod native {
     use super::{CredentialError, Zeroizing};
@@ -243,9 +281,12 @@ mod native {
 
 #[cfg(windows)]
 mod native {
+    #[cfg(test)]
+    use super::TARGET;
     use super::{
-        admit_fixture_password, decode_blob, decode_native_password, prompted_key_changed,
-        save_prompt_after, valid_key, CredentialError, Zeroizing, TARGET,
+        admit_fixture_password, decode_blob, decode_blob_with, decode_native_password_with,
+        prompted_key_changed, valid_key, valid_openai_key, CredentialError, Zeroizing,
+        OPENAI_TARGET,
     };
     use std::{ffi::c_void, iter, mem, ptr};
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_NOT_FOUND};
@@ -267,24 +308,24 @@ mod native {
         crate::native_review::validate_owner_handle(owner)
             .map_err(|_| CredentialError::Rejected)?;
         let supplied = prompt_at_owned(
-            TARGET,
-            "meta-model-api",
-            "Enter a direct Meta Model API key authorised for Aster. It will be saved in Windows Credential Manager for this Windows account. Do not use a Muse Code subscription credential.",
-            "Aster Desktop: Meta Model API key",
+            OPENAI_TARGET,
+            "openai-api",
+            "Enter an OpenAI API key authorised for your pilot project. It is saved only in Windows Credential Manager for this Windows account. Do not enter a Meta key or ChatGPT subscription credential.",
+            "Aster Desktop: OpenAI API key",
             owner,
         )?;
-        if !prompted_key_changed(read_at(TARGET), &supplied)? {
+        if !prompted_key_changed(read_at(OPENAI_TARGET), &supplied)? {
             // Verification still runs for the saved key. Merely re-entering
             // the same bytes does not replace an identity or clear its terms.
             return Ok(false);
         }
-        save_prompt_after(Ok(supplied), before_write, |key| {
-            // A lost/foreign native owner cannot complete the write. A prior
-            // successful revocation remains conservative if this check fails.
-            crate::native_review::validate_owner_handle(owner)
-                .map_err(|_| CredentialError::Rejected)?;
-            write_at(TARGET, key)
-        })
+        before_write()?;
+        // A lost/foreign native owner cannot complete the write. A prior
+        // successful revocation remains conservative if this check fails.
+        crate::native_review::validate_owner_handle(owner)
+            .map_err(|_| CredentialError::Rejected)?;
+        write_at_user(OPENAI_TARGET, &supplied, "openai-api")?;
+        Ok(true)
     }
 
     // The native UI never persists implicitly. A caller must independently
@@ -349,15 +390,16 @@ mod native {
             .iter()
             .position(|c| *c == 0)
             .unwrap_or(password.len());
-        decode_native_password(&password[..end])
+        decode_native_password_with(&password[..end], validator(target_name))
     }
 
+    #[cfg(test)]
     fn write_at(target_name: &str, key: &str) -> Result<(), CredentialError> {
         write_at_user(target_name, key, "meta-model-api")
     }
 
     fn write_at_user(target_name: &str, key: &str, username: &str) -> Result<(), CredentialError> {
-        if !valid_key(key) {
+        if !validator(target_name)(key) {
             return Err(CredentialError::Rejected);
         }
         // Use UTF-16LE without a terminator for native credential-UI
@@ -380,7 +422,7 @@ mod native {
         username: &str,
     ) -> Result<(), CredentialError> {
         // Shared with disposable synthetic tests, never accepts an IPC key.
-        decode_blob(blob)?;
+        decode_blob_with(blob, validator(target_name))?;
         let target = wide(target_name);
         let user = wide(username);
         let entry = CREDENTIALW {
@@ -405,7 +447,7 @@ mod native {
     }
 
     pub fn read() -> Result<Zeroizing<String>, CredentialError> {
-        read_at(TARGET)
+        read_at(OPENAI_TARGET)
     }
 
     fn read_at(target_name: &str) -> Result<Zeroizing<String>, CredentialError> {
@@ -449,11 +491,57 @@ mod native {
             CredFree(pointer.cast::<c_void>());
         }
         let bytes = bytes.ok_or(CredentialError::Rejected)?;
-        decode_blob(&bytes)
+        decode_blob_with(&bytes, validator(target_name))
+    }
+
+    const SLACK_TARGET: &str = "AsterDesktop/SlackBotSession/v1";
+
+    fn valid_slack_token(token: &str) -> bool {
+        token.strip_prefix("xoxb-").is_some_and(|tail| {
+            (3..=251).contains(&tail.len())
+                && tail.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+    }
+
+    pub(crate) fn prompt_slack_bot(
+        owner: usize,
+        workspace: &str,
+        channel: &str,
+    ) -> Result<Zeroizing<String>, CredentialError> {
+        let identifier = |value: &str, prefix: char| {
+            (2..=32).contains(&value.len())
+                && value.strip_prefix(prefix).is_some_and(|tail| {
+                    tail.bytes()
+                        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+                })
+        };
+        if !identifier(workspace, 'T') || !identifier(channel, 'C') {
+            return Err(CredentialError::Rejected);
+        }
+        crate::native_review::validate_owner_handle(owner)
+            .map_err(|_| CredentialError::Rejected)?;
+        let token = prompt_at_owned(
+            SLACK_TARGET,
+            "aster-slack-bot",
+            &format!("Enter the Slack app bot token for workspace {workspace}, channel {channel}. Only https://slack.com is permitted. This token will not be saved."),
+            "Aster Desktop: Slack session",
+            owner,
+        )?;
+        crate::native_review::validate_owner_handle(owner)
+            .map_err(|_| CredentialError::Rejected)?;
+        Ok(token)
+    }
+
+    fn validator(target_name: &str) -> fn(&str) -> bool {
+        match target_name {
+            OPENAI_TARGET => valid_openai_key,
+            SLACK_TARGET => valid_slack_token,
+            _ => valid_key,
+        }
     }
 
     pub fn delete() -> Result<bool, CredentialError> {
-        delete_at(TARGET)
+        delete_at(OPENAI_TARGET)
     }
 
     fn delete_at(target_name: &str) -> Result<bool, CredentialError> {
@@ -973,6 +1061,17 @@ mod representation_tests {
     use super::*;
 
     const OPAQUE_SYNTHETIC_KEY: &str = "LLM_0_SYNTHETIC_NOT_A_SECRET";
+
+    #[test]
+    fn openai_credential_validation_is_closed_and_disjoint_from_legacy_meta() {
+        let synthetic = "sk-proj-SYNTHETIC-LUNA-FIXTURE-00001";
+        assert!(valid_openai_key(synthetic));
+        assert!(!valid_key(synthetic));
+        assert!(decode_blob_with(synthetic.as_bytes(), valid_openai_key).is_ok());
+        assert!(decode_blob_with(b"LLM|0|synthetic-fixture-key-123", valid_openai_key).is_err());
+        assert!(!valid_openai_key("sk-proj-short"));
+        assert!(!valid_openai_key(&(synthetic.to_owned() + "\n")));
+    }
 
     #[test]
     fn a_store_read_error_is_distinct_from_no_configured_key() {

@@ -8,7 +8,7 @@ const missingCredential = { ...baseline, configured: false, credentialValidation
 
 it('uses the compact setup layout only for the empty credential-blocked chat', async () => {
   render(<App bridge={fakeBridge(missingCredential).bridge}/>);
-  await screen.findByText('Configure and validate a Meta API key in Settings before starting a conversation.');
+  await screen.findByText('Configure and validate a OpenAI API key in Settings before starting a conversation.');
   const input = screen.getByRole('textbox', { name: 'Message for Aster' });
   const composer = input.closest('.composer-zone')!;
   expect(composer.getAttribute('data-credential-prompt')).toBe('true');

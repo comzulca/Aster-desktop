@@ -1,6 +1,6 @@
 import { DEFAULT_MODEL, type AppStatus, type AttachmentSummary, type Conversation, type ConversationSummary, type StreamEvent } from './types';
 
-export const MODEL_LABEL = 'Muse Spark 1.3 · Contributor';
+export const MODEL_LABEL = 'GPT-6 Luna · Standard';
 export const MAX_MESSAGE_BYTES = 32 * 1024;
 export const MAX_CONVERSATION_BYTES = 512 * 1024;
 export const MAX_CONVERSATION_ENTRIES = 256;
@@ -53,7 +53,7 @@ export function validStatus(v: unknown): v is AppStatus {
       v.projectSelected !== false || v.projectLabel !== null || !Array.isArray(v.models) || v.models.length !== 1 ||
       !record(v.models[0]) || !exact(v.models[0], ['id','label']) || v.models[0].id !== DEFAULT_MODEL ||
       typeof v.models[0].label !== 'string' || v.models[0].label.length > 100 ||
-      !isStringChoice(v.availability, ['version_expired','needs_terms','needs_credential','needs_budget','budget_limit_reached','attention_required','ready','busy','unsupported'])) return false;
+      !isStringChoice(v.availability, ['qualification_required','version_expired','needs_terms','needs_credential','needs_budget','budget_limit_reached','attention_required','ready','busy','unsupported'])) return false;
   const c = v.capabilities, t = v.contributor, b = v.budget;
   if (!record(c) || !exact(c, ['projectRead','proposals','applyNewFile','applyExistingFile','attachmentImport']) || typeof c.attachmentImport !== 'boolean' || ['projectRead','proposals','applyNewFile','applyExistingFile'].some(key => c[key] !== false) ||
       !record(t) || !exact(t, ['termsRevision','accepted','eligible']) || typeof t.termsRevision !== 'string' || t.termsRevision.length > 100 || typeof t.accepted !== 'boolean' || typeof t.eligible !== 'boolean' ||
@@ -72,6 +72,7 @@ export function validStatus(v: unknown): v is AppStatus {
       !(b.configurationMaxUntil === null || (safeInteger(b.configurationMaxUntil) && b.configurationMaxUntil > 0 && b.configurationMaxUntil <= 8_640_000_000_000))) return false;
   if (!Array.isArray(b.pending) || b.pending.length > 1024 || !b.pending.every(item => record(item) && exact(item, ['requestId','period','reservationNanoGbp','dispatched']) && validId(item.requestId) && typeof item.period === 'string' && /^\d{4}-\d{2}$/.test(item.period) && integerString(item.reservationNanoGbp) && typeof item.dispatched === 'boolean') || new Set(b.pending.map(item => item.requestId)).size !== b.pending.length) return false;
   if (v.credentialValidation === 'valid' && (!v.configured || !v.credentialAvailable)) return false;
+  if (v.availability === 'qualification_required' && (v.configured || v.credentialAvailable || v.credentialValidation !== 'missing' || v.activeRequest || c.attachmentImport)) return false;
   if (v.availability === 'ready' && (v.credentialValidation !== 'valid' || !v.configured || !v.credentialAvailable || !v.historyAvailable || !t.accepted || !t.eligible || !b.configured || b.configurationMaxUntil === null || b.requiresReconciliation || b.limitReached || v.activeRequest)) return false;
   return true;
 }

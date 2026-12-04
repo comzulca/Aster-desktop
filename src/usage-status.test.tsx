@@ -22,8 +22,8 @@ it('shows real remaining and settled amounts separately in the only Usage tab', 
   expect(view.queryByRole('button', { name: 'Providers' })).toBeNull();
   expect(view.getByRole('button', { name: 'Usage' }).getAttribute('aria-current')).toBe('page');
   expect(view.getByRole('heading', { name: 'Provider billing profile' })).toBeTruthy();
-  expect(view.getByRole('heading', { name: 'Meta credential' })).toBeTruthy();
-  expect(view.getByRole('heading', { name: 'Contributor terms and eligibility' })).toBeTruthy();
+  expect(view.getByRole('heading', { name: 'OpenAI credential' })).toBeTruthy();
+  expect(view.getByRole('heading', { name: 'OpenAI data use and eligibility' })).toBeTruthy();
   expect(view.getByRole('progressbar', { name: 'Settled spending' }).getAttribute('aria-valuetext')).toBe('90% used');
   expect(view.getByRole('progressbar', { name: 'Available after reservations' }).getAttribute('aria-valuetext')).toBe('5% left');
   expect(view.getByText('£4.45 reserved for pending requests.')).toBeTruthy();
@@ -61,8 +61,8 @@ it('takes a missing-key shortcut to Usage with provider settings above the month
   const view = within(screen.getByRole('dialog'));
   expect(view.getByRole('button', { name: 'Set up key in Windows' })).toBeTruthy();
   expect(view.queryByRole('button', { name: 'Providers' })).toBeNull();
-  const terms = view.getByRole('heading', { name: 'Contributor terms and eligibility' });
-  const credential = view.getByRole('heading', { name: 'Meta credential' });
+  const terms = view.getByRole('heading', { name: 'OpenAI data use and eligibility' });
+  const credential = view.getByRole('heading', { name: 'OpenAI credential' });
   const billing = view.getByRole('heading', { name: 'Provider billing profile' });
   const monthly = view.getByRole('heading', { name: 'Monthly spending policy' });
   const bars = view.getByRole('heading', { name: 'Monthly usage' });

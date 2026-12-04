@@ -7,7 +7,8 @@ use std::collections::{HashMap, HashSet};
 use tokio::sync::watch;
 
 pub const POLICY_VERSION: u32 = 4;
-pub const DEFAULT_MODEL: &str = "muse-spark-1.3-contributor";
+pub const DEFAULT_MODEL: &str = "gpt-6-luna";
+const META_LEGACY_MODEL: &str = "muse-spark-1.3-contributor";
 pub const MAX_MESSAGE_BYTES: usize = 32 * 1024;
 pub const MAX_CONTEXT_BYTES: usize = 512 * 1024;
 const MAX_TURNS: usize = 20;
@@ -17,20 +18,23 @@ const MAX_ACTIVE_REQUESTS: usize = 1;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Model {
+    Luna,
     MuseSpark,
 }
 
 impl Model {
     pub fn parse(id: &str) -> Option<Self> {
         match id {
-            DEFAULT_MODEL => Some(Self::MuseSpark),
+            DEFAULT_MODEL => Some(Self::Luna),
+            META_LEGACY_MODEL => Some(Self::MuseSpark),
             _ => None,
         }
     }
 
     pub fn id(self) -> &'static str {
         match self {
-            Self::MuseSpark => DEFAULT_MODEL,
+            Self::Luna => DEFAULT_MODEL,
+            Self::MuseSpark => META_LEGACY_MODEL,
         }
     }
 }
@@ -230,9 +234,19 @@ impl SessionState {
 
     /// Restore completed host-validated text only; never restore requests,
     /// approvals, cancellation channels, replay IDs, grants or finances.
+    #[cfg(test)]
     pub fn restore_completed(
         &mut self,
         conversation_id: &str,
+        turns: &[(String, String)],
+    ) -> Result<(), AdmissionError> {
+        self.restore_completed_for_model(conversation_id, Model::MuseSpark, turns)
+    }
+
+    pub fn restore_completed_for_model(
+        &mut self,
+        conversation_id: &str,
+        model: Model,
         turns: &[(String, String)],
     ) -> Result<(), AdmissionError> {
         if !valid_id(conversation_id) {
@@ -265,7 +279,7 @@ impl SessionState {
                 .ok_or(AdmissionError::ContextLimit)?;
         }
         self.completed.insert(
-            (conversation_id.to_owned(), DEFAULT_MODEL),
+            (conversation_id.to_owned(), model.id()),
             turns
                 .iter()
                 .map(|(prompt, answer)| CompletedTurn {
@@ -368,7 +382,7 @@ mod tests {
 
     #[test]
     fn registry_is_closed_and_default_is_exact() {
-        assert_eq!(Model::parse(DEFAULT_MODEL), Some(Model::MuseSpark));
+        assert_eq!(Model::parse(DEFAULT_MODEL), Some(Model::Luna));
         for retired in [
             "meta/muse-glimmer-30b",
             "nvidia/nemotron-3.5-lightning-30b-a3b",

@@ -24,7 +24,7 @@ Full license: [Apache License, Version 2.0](https://www.apache.org/licenses/LICE
 
 A Windows 11 desktop assistant by Computación Zuliana C.A. (COMZULCA), built with Tauri, Rust, React and TypeScript. The trusted native host owns credentials, document custody, exact disclosure review and spending admission.
 
-**Current engineering build: 0.2.5.2** (package version `0.2.5+2`). [PR #108](https://github.com/comzulca/Aster-desktop/pull/108) adds the read-only **Refresh Projects** action and shows the exact source commit and build type in **About Aster**. [PR #113](https://github.com/comzulca/Aster-desktop/pull/113) adds the London month refresh and labels the built-in and imported Obsidian skills distinctly. The runtime reference package and its separate ZIP and EXE hashes are in the [2 December engineering build record](docs/ENGINEERING-STATUS.md#2-december-2026-v0252-engineering-build). The [docs-only rebuild](docs/ENGINEERING-STATUS.md#2-december-2026-documentation-only-rebuild) has its own checksums but the same runtime. Installed Windows acceptance and live full-window compaction remain unqualified; this is not a stable release. [Setup and use](docs/SETUP-AND-USE.md) · [Windows acceptance](docs/qa/V0252-WINDOWS-PERSISTENCE-ACCEPTANCE.md).
+**Earlier Meta engineering reference: 0.2.5.2** (package version `0.2.5+2`). [PR #108](https://github.com/comzulca/Aster-desktop/pull/108) adds the read-only **Refresh Projects** action and shows the exact source commit and build type in **About Aster**. [PR #113](https://github.com/comzulca/Aster-desktop/pull/113) adds the London month refresh and labels the built-in and imported Obsidian skills distinctly. The runtime reference package and its separate ZIP and EXE hashes are in the [2 December engineering build record](docs/ENGINEERING-STATUS.md#2-december-2026-v0252-engineering-build). The [docs-only rebuild](docs/ENGINEERING-STATUS.md#2-december-2026-documentation-only-rebuild) has its own checksums but the same runtime. Installed Windows acceptance and live full-window compaction remain unqualified; this is not a stable release. [Setup and use](docs/SETUP-AND-USE.md) · [Windows acceptance](docs/qa/V0252-WINDOWS-PERSISTENCE-ACCEPTANCE.md).
 
 **Availability (30 November 2026):** [GitHub Releases](https://github.com/comzulca/Aster-desktop/releases) lists no stable Windows installer. For local QA, use the verified GitHub Actions artifact above, not a file selected only by its version or name.
 
@@ -54,7 +54,13 @@ SHA-256 70e566cc9a279fded4730ec05abe6496105daf81fccc701c87642a0737d39366
 
 See the [exact engineering receipt](docs/qa/FINAL-ENGINEERING-V024-20261105.md) for the source, artifact, ZIP digest, native probes, independent payload verification and qualification limits. GitHub Actions artifacts have limited retention; this is not a signed or published production release.
 
-## Latest behaviour
+## Luna engineering candidate
+
+The default model profile is **GPT-6 Luna · Standard**. Live inference is disabled in the default engineering build: no API key is required for local QA, and chat does not send requests. A separately gated Windows acceptance build uses the OpenAI Responses API for text only; an account, credential or model label alone does not qualify inference. The default engineering build does not enable new chat attachments or full-window context compaction.
+
+Projects, local dictation and other local features can be tested without a provider key. Saved Meta conversations and derivatives remain viewable locally but are not sent as Luna context. An unresolved historical charge stays attached to the original provider and account. See the [Luna setup and acceptance guide](docs/SETUP-AND-USE.md#luna-engineering-candidate).
+
+## Earlier Meta build behaviour
 
 - The only model is **Muse Spark 1.3 Contributor** through the fixed direct Meta API. Current-key authentication is separate from account eligibility, billing and quota.
 - `+` adds documents to the current unsent selection. Cancelling or atomically rejecting an addition retains the previous selection and draft. The combined batch keeps its four-file and earliest five-minute limits; adding files does not renew custody.
@@ -70,7 +76,7 @@ Contributor content may be used for training. Personal, sensitive and confidenti
 
 Enter keys only through Aster's native Windows credential dialogue. Direct Model API access and coding-harness subscription credentials have different usage rights; a subscription credential restricted to its coding harness must not be reused in Aster. Authentication does not establish invoice limits, credits or territorial eligibility. See the [dated primary-source review](docs/providers/META-POLICY-REVIEW-20261105.md) and [setup guide](docs/SETUP-AND-USE.md).
 
-## Protected history and money
+## Earlier Meta build: protected history and money
 
 The host re-admits eligible continuation and separately reviews every complete disclosure. Restored history never restores active requests, approvals, temporary originals or grants. Current encrypted payload limits are 64 MiB for transcript history and a separate 128 MiB for processed media; filesystem/ciphertext overhead is distinct. The proposed 4-GiB transcript migration is not active.
 
@@ -78,7 +84,7 @@ The owner confirms a gross GBP ceiling for the London calendar month in Settings
 
 The **Addons** workspace now includes the built-in local Aster_obsidian vault under **Skills** and the account-free [Blender test render](docs/integrations/blender.md) under **Plugins**. Neither opening a card nor viewing monthly usage makes a Meta request.
 
-## Resource and authority limits
+## Earlier Meta build: resource and authority limits
 
 Financial policy is **4** and IPC protocol is **6**. Runtime text context remains at most 20 completed continuation turns / 512 KiB, with 32-KiB user input and 8,192 output tokens. The 512-KiB text bound and separate 24-MiB complete media-request bound are distinct. The model's larger documented window does not enable the unfinished full-window migration.
 

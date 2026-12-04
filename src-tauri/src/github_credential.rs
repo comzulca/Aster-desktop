@@ -425,7 +425,8 @@ mod tests {
     #[test]
     fn fixed_domain_round_trip_does_not_access_os_or_restore_grants() {
         assert_eq!(TARGET, "AsterDesktop/GitHubDeviceFlow/v1");
-        assert_ne!(TARGET, "AsterDesktop/MetaModelAPI/v1");
+        assert_ne!(TARGET, crate::credential::TARGET);
+        assert_ne!(TARGET, crate::credential::OPENAI_TARGET);
         let stored = fixture();
         let bytes = encode(&stored).unwrap();
         let parsed = decode(&bytes).unwrap();

@@ -11,7 +11,7 @@ import time
 
 CASE = "attachment_processing::tests::synthetic_pdf_retains_all_pages_in_order_and_rejects_over_limit"
 CLASSIFICATION = "hosted-synthetic-pdf-library-diagnostic-not-worker-qualification"
-PREFIX = b"ASTER_PDF_DIAG_V1|"
+PREFIX = b"ASTER_PDF_DIAG_V2|"
 HARNESS = re.compile(r"aster_desktop_lib-[0-9a-f]{16}\.exe")
 CAP = 16384
 CHUNK = 1024
@@ -39,24 +39,24 @@ _OWNED = []
 
 
 def expected_trace():
-    result = ["ASTER_PDF_DIAG_V1|valid_begin"]
+    result = ["ASTER_PDF_DIAG_V2|valid_begin"]
     for phase, pages in (("valid", 2), ("limit", 0)):
         if phase == "limit":
-            result.extend(("ASTER_PDF_DIAG_V1|valid_end",
-                           "ASTER_PDF_DIAG_V1|assertions_done",
-                           "ASTER_PDF_DIAG_V1|limit_begin"))
-        for code in range(64, 73):
-            result.extend(f"ASTER_PDF_DIAG_V1|{phase}|{code}|{edge}"
+            result.extend(("ASTER_PDF_DIAG_V2|valid_end",
+                           "ASTER_PDF_DIAG_V2|assertions_done",
+                           "ASTER_PDF_DIAG_V2|limit_begin"))
+        for code in (64, 65, 70, 71, 72):
+            result.extend(f"ASTER_PDF_DIAG_V2|{phase}|{code}|{edge}"
                           for edge in ("enter", "leave"))
         for _ in range(pages):
             for code in range(73, 82):
-                result.extend(f"ASTER_PDF_DIAG_V1|{phase}|{code}|{edge}"
+                result.extend(f"ASTER_PDF_DIAG_V2|{phase}|{code}|{edge}"
                               for edge in ("enter", "leave"))
         if phase == "valid":
-            result.append("ASTER_PDF_DIAG_V1|valid|body_complete")
-        result.extend(f"ASTER_PDF_DIAG_V1|{phase}|{point}"
+            result.append("ASTER_PDF_DIAG_V2|valid|body_complete")
+        result.extend(f"ASTER_PDF_DIAG_V2|{phase}|{point}"
                       for point in ("uninit_enter", "uninit_leave"))
-    result.extend(("ASTER_PDF_DIAG_V1|limit_end", "ASTER_PDF_DIAG_V1|complete"))
+    result.extend(("ASTER_PDF_DIAG_V2|limit_end", "ASTER_PDF_DIAG_V2|complete"))
     return tuple(result)
 
 
@@ -461,7 +461,10 @@ def self_test():
     )
     trace = "\n".join(EXPECTED).encode("ascii") + b"\n"
     good = parse_capture(stdout, trace)
-    check(len(EXPECTED) == 83)
+    check(len(EXPECTED) == 67)
+    retired = b"ASTER_PDF_DIAG_V2|valid|66|enter\n"
+    insert = len(("\n".join(EXPECTED[:5]) + "\n").encode("ascii"))
+    check(parse_capture(stdout, trace[:insert] + retired + trace[insert:])["marker_invalid"])
     check(good["trace_complete"] and good["single_test_reported"])
     check(decide("zero", good, True, False, False) == "complete")
     check(decide("access_violation", good, True, False, False) == "access_violation")
@@ -473,7 +476,7 @@ def self_test():
     check(decide("zero", good, False, True, True) == "cleanup_failure")
     check(decide("access_violation", good, True, True, True) == "output_limit")
     check(decide("access_violation", good, True, False, True) == "timeout")
-    unknown = parse_capture(stdout, b"ASTER_PDF_DIAG_V1|unknown\n")
+    unknown = parse_capture(stdout, b"ASTER_PDF_DIAG_V2|unknown\n")
     check(decide("access_violation", unknown, True, False, False) == "marker_invalid")
     check(parse_capture(stdout, trace + EXPECTED[-1].encode("ascii") + b"\n")["marker_invalid"])
     check(parse_capture(stdout, EXPECTED[1].encode("ascii") + b"\n")["marker_invalid"])

@@ -511,6 +511,17 @@ pub(crate) fn create_directory_exact(path: &Path) -> Result<(), WorkspaceError> 
 }
 
 pub(crate) fn create_record_exact(path: &Path, owner: &OwnerSid) -> Result<File, WorkspaceError> {
+    create_record(path, owner, 0)
+}
+
+/// A scheduler staging inode is created with DELETE so the exact handle, not
+/// a newly opened path, can publish the encrypted contents by rename.
+pub(crate) fn create_schedule_stage(path: &Path, owner: &OwnerSid) -> Result<File, WorkspaceError> {
+    const DELETE: u32 = 0x0001_0000;
+    create_record(path, owner, DELETE)
+}
+
+fn create_record(path: &Path, owner: &OwnerSid, extra_access: u32) -> Result<File, WorkspaceError> {
     let descriptor = owner.descriptor(ObjectKind::Record)?;
     let attributes = SecurityAttributes {
         length: std::mem::size_of::<SecurityAttributes>() as u32,
@@ -521,7 +532,7 @@ pub(crate) fn create_record_exact(path: &Path, owner: &OwnerSid) -> Result<File,
     let raw = unsafe {
         CreateFileW(
             path.as_ptr(),
-            0xc000_0000,
+            0xc000_0000 | extra_access,
             0,
             &attributes,
             1,

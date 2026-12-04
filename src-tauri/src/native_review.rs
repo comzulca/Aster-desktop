@@ -82,13 +82,16 @@ impl ReviewDocument {
         let value: serde_json::Value =
             serde_json::from_str(body).map_err(|_| ReviewError::Invalid)?;
         let model = value.get("model").and_then(serde_json::Value::as_str);
-        if model.and_then(crate::policy::Model::parse).is_none() {
-            return Err(ReviewError::Invalid);
-        }
+        let (destination, data_use) = match model.and_then(crate::policy::Model::parse) {
+            Some(crate::policy::Model::Luna) => (crate::luna::ENDPOINT, "OpenAI API receives these exact bytes with storage disabled for this request. This does not promise zero provider retention. Only eligible public or synthetic text is allowed. Cancelling after dispatch does not establish zero cost."),
+            #[cfg(test)]
+            Some(crate::policy::Model::MuseSpark) => (crate::provider::ENDPOINT, "Meta Contributor may use prompts and answers for training. Personal, sensitive and confidential content is prohibited. Cancelling after dispatch does not establish zero cost."),
+            _ => return Err(ReviewError::Invalid),
+        };
         Self::from_value(serde_json::json!({
             "reviewVersion": 1,
-            "destination": "https://api.meta.ai/v1/chat/completions",
-            "dataUse": "Meta Contributor may use prompts and answers for training. Personal, sensitive and confidential content is prohibited. Cancelling after dispatch does not establish zero cost.",
+            "destination": destination,
+            "dataUse": data_use,
             "outboundByteCount": exact_outbound_body.len(),
             "outboundSha256": digest(exact_outbound_body),
             "exactOutboundUtf8": body,
@@ -186,6 +189,7 @@ impl ReviewDocument {
     /// Exact-body review plus meaningful local visual inspection. Page order,
     /// label, dimensions and immutable preview pixels become part of this
     /// one-use native approval binding; no renderer confirmation is accepted.
+    #[cfg(test)]
     pub(crate) fn with_visuals(
         self,
         pages: Vec<crate::native_visual::VisualPage>,
@@ -221,6 +225,7 @@ impl ReviewDocument {
         self
     }
 
+    /// Keep the earliest host-owned source expiry across review stages.
     pub(crate) fn with_source_deadline(mut self, deadline: Instant) -> Self {
         self.source_deadline = Some(
             self.source_deadline
@@ -974,6 +979,27 @@ mod tests {
             earlier.effective_deadline(start),
             start + Duration::from_secs(2)
         );
+    }
+
+    #[test]
+    fn later_source_deadline_cannot_extend_the_native_review_lifetime() {
+        let start = Instant::now();
+        let document = ReviewDocument::proposal("{\"synthetic\":true}")
+            .unwrap()
+            .with_source_deadline(start + REVIEW_LIFETIME + Duration::from_secs(1));
+        assert_eq!(document.effective_deadline(start), start + REVIEW_LIFETIME);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn expired_source_prevents_native_review_before_display() {
+        let document = ReviewDocument::proposal("{\"synthetic\":true}")
+            .unwrap()
+            .with_source_deadline(Instant::now());
+        assert!(matches!(
+            confirm_with_owner(&document, 0),
+            Err(ReviewError::Expired)
+        ));
     }
 
     #[test]

@@ -1,5 +1,14 @@
+import type { DriveIntent, DriveReply, DriveStatus } from './google-drive';
+import type { CalendarIntent, CalendarReply, CalendarStatus } from './calendar-ui';
+import type { GmailIntent, GmailReply, GmailStatus } from './gmail';
+import type { OutlookIntent, OutlookReply, OutlookStatus } from './outlook-email';
+import type { DeckExport, Picture } from './powerpoint-deck';
+import type { WorkbookExport } from './excel-workbook';
+import type { WordExport } from './word-document';
+import type { SlackConnector } from './slack-ui';
 import type { ObsidianBridge } from './obsidian-ui';
-export const DEFAULT_MODEL = 'muse-spark-1.3-contributor' as const;
+import type { ScheduleSnapshot, ScheduleUpdate } from './schedule-tasks';
+export const DEFAULT_MODEL = 'gpt-6-luna' as const;
 export type ModelId = typeof DEFAULT_MODEL;
 export type DataClass = 'synthetic' | 'public_eligible';
 export type ReasoningEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
@@ -64,7 +73,7 @@ export interface AppStatus {
   projectSelected: false;
   projectLabel: null;
   capabilities: { projectRead: false; proposals: false; applyNewFile: false; applyExistingFile: false; attachmentImport: boolean };
-  availability: 'version_expired' | 'needs_terms' | 'needs_credential' | 'needs_budget' | 'budget_limit_reached' | 'attention_required' | 'ready' | 'busy' | 'unsupported';
+  availability: 'qualification_required' | 'version_expired' | 'needs_terms' | 'needs_credential' | 'needs_budget' | 'budget_limit_reached' | 'attention_required' | 'ready' | 'busy' | 'unsupported';
   contributor: { termsRevision: string; accepted: boolean; eligible: boolean };
   historyAvailable: boolean;
   budget: {
@@ -156,7 +165,22 @@ export interface ReleaseCheckSnapshot {
 }
 
 export interface Bridge extends ObsidianBridge {
+  driveAction?(input: DriveIntent): Promise<DriveReply>;
+  getDriveStatus?(): Promise<DriveStatus>;
+  getCalendarStatus?(): Promise<CalendarStatus>;
+  calendarAction?(input: CalendarIntent): Promise<CalendarReply>;
+  gmailAction?(input: GmailIntent): Promise<GmailReply>;
+  getGmailStatus?(): Promise<GmailStatus>;
+  outlookEmailAction?(input: OutlookIntent): Promise<OutlookReply>;
+  getOutlookEmailStatus?(): Promise<OutlookStatus>;
+  exportPowerPoint?(input: DeckExport): Promise<{ saved: true }>;
+  choosePowerPointPicture?(): Promise<Picture>;
+  exportExcelWorkbook?(input: WorkbookExport): Promise<{ saved: true }>;
+  exportWordDocument?(input: WordExport): Promise<{ saved: true }>;
   renderBlenderPreview?(): Promise<BlenderResult>;
+  slackConnector?: SlackConnector;
+  getScheduledTasks?(): Promise<ScheduleSnapshot>;
+  updateScheduledTasks?(input: ScheduleUpdate): Promise<ScheduleSnapshot>;
   getReleaseCheckStatus?(): Promise<ReleaseCheckSnapshot>;
   subscribeSpeechPhase?(callback: (phase: { sessionId: string; phase: 'recording' | 'transcribing' }) => void): Promise<() => void>;
   startSpeechCapture?(sessionId: string): Promise<string>;

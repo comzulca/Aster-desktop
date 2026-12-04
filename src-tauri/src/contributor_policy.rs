@@ -1,10 +1,11 @@
 //! Historical Contributor windows and the versioned successor admission policy.
+#[cfg(test)]
 pub(crate) const TERMS_REVISION: &str = "2026-10-09";
-pub(crate) const GEOGRAPHY_REVISION: &str = "2026-11-09";
 pub(crate) const REVIEWED_ON: &str = "2026-11-25";
 const LIFECYCLE_START: u64 = 1_795_564_800;
 pub(crate) const REVIEWED_AT: u64 = 1_793_836_800;
 pub(crate) const EXPIRES_AT: u64 = 1_796_515_200;
+#[cfg(test)]
 pub(crate) const LEGACY_REVISION: &str = "2026-10-02";
 pub(crate) const LEGACY_START: u64 = 1_790_899_200;
 pub(crate) const LEGACY_END: u64 = 1_793_577_600;
@@ -25,6 +26,7 @@ pub(crate) fn record_version(now: u64) -> u32 {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn accepted_record_valid(version: u32, revision: &str, now: u64) -> bool {
     match (version, revision) {
         (1, LEGACY_REVISION) => (LEGACY_START..LEGACY_END).contains(&now),

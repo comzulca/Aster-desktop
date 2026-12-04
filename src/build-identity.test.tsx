@@ -38,6 +38,7 @@ describe('build identity is passive and distinguishes an unverified checkout', (
     await user.click(screen.getByRole('button', { name: 'Settings' }));
     dialog = await screen.findByRole('dialog', { name: 'Settings and privacy' });
     await user.click(within(dialog).getByRole('button', { name: 'About' }));
+    expect(within(dialog).getByText('Aster Desktop v0.2.5.2')).toBeTruthy();
     expect(within(dialog).getByText('Source commit: Not recorded')).toBeTruthy();
     expect(bridge.sendMessage).not.toHaveBeenCalled();
   });

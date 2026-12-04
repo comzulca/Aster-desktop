@@ -4,17 +4,32 @@
 
 use std::path::Path;
 
+pub(crate) const SCHEDULE_IMAGE_MAX: usize = 1024 * 1024;
+#[cfg(windows)]
+const SCHEDULE_ACTIVE: &str = "schedule-active-v2";
+#[cfg(windows)]
+const SCHEDULE_ACTIVE_FILE: &str = "schedule-active-v2.dpapi";
+#[cfg(windows)]
+const SCHEDULE_STAGE: &str = "schedule-stage-v2";
+
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(crate) enum Domain {
     History,
     Projects,
     Budget,
+    #[cfg(test)]
     Terms,
     ProcessedMedia,
     Personalization,
     Customization,
+    #[cfg(test)]
     CredentialProof,
+    OpenAiCredentialProof,
+    OpenAiTerms,
     ReleaseLifecycle,
+    ScheduledTasks,
+    #[cfg(any(windows, test))]
+    SlackReceipts,
     #[cfg(test)]
     CompactionFixture,
     #[cfg(test)]
@@ -27,12 +42,19 @@ impl Domain {
             Self::History => "history-v1",
             Self::Projects => "projects-v1",
             Self::Budget => "budget-v1",
+            #[cfg(test)]
             Self::Terms => "terms-v1",
             Self::ProcessedMedia => "processed-media-v1",
             Self::Personalization => "personalization-v1",
             Self::Customization => "customization-v1",
+            #[cfg(test)]
             Self::CredentialProof => "credential-proof-v1",
+            Self::OpenAiCredentialProof => "openai-credential-proof-v1",
+            Self::OpenAiTerms => "openai-luna-terms-v1",
             Self::ReleaseLifecycle => "release-lifecycle-v1",
+            Self::ScheduledTasks => "scheduled-tasks-v1",
+            #[cfg(any(windows, test))]
+            Self::SlackReceipts => "slack-receipts-v1",
             #[cfg(test)]
             Self::CompactionFixture => "compaction-qualification-v1",
             #[cfg(test)]
@@ -45,12 +67,19 @@ impl Domain {
             Self::History => (4 * 1024 * 1024, 64 * 1024 * 1024, 8192),
             Self::Projects => (4096, 4 * 1024 * 1024, 1024),
             Self::Budget => (64 * 1024, 32 * 1024 * 1024, 32768),
+            #[cfg(test)]
             Self::Terms => (16 * 1024, 1024 * 1024, 512),
             Self::ProcessedMedia => (6 * 1024 * 1024, 128 * 1024 * 1024, 512),
             Self::Personalization => (64 * 1024, 4 * 1024 * 1024, 512),
             Self::Customization => (128 * 1024, 16 * 1024 * 1024, 512),
+            #[cfg(test)]
             Self::CredentialProof => (16 * 1024, 1024 * 1024, 128),
+            Self::OpenAiCredentialProof => (16 * 1024, 1024 * 1024, 128),
+            Self::OpenAiTerms => (16 * 1024, 1024 * 1024, 512),
             Self::ReleaseLifecycle => (1024, 64 * 1024, 64),
+            Self::ScheduledTasks => (16 * 1024, 16 * 1024 * 1024, 4096),
+            #[cfg(any(windows, test))]
+            Self::SlackReceipts => (512, 2 * 1024 * 1024, 4096),
             #[cfg(test)]
             Self::CompactionFixture => (40 * 1024, 4 * 1024 * 1024, 256),
             #[cfg(test)]
@@ -222,6 +251,49 @@ impl PrivateStore {
         Err(StoreError::Unavailable)
     }
 
+    /// Only Scheduled Tasks may use replaceable, fixed-name state. The native
+    /// store retains the same owner-pinned directory and exclusive lease.
+    pub(crate) fn schedule_image(&self) -> Result<Option<Vec<u8>>, StoreError> {
+        #[cfg(test)]
+        if let Some(memory) = &self.memory {
+            return if memory.domain == Domain::ScheduledTasks {
+                Ok(memory.schedule_image.clone())
+            } else {
+                Err(StoreError::Denied)
+            };
+        }
+        #[cfg(windows)]
+        if let Some(native) = &self.native {
+            return native.schedule_image();
+        }
+        Err(StoreError::Unavailable)
+    }
+
+    pub(crate) fn publish_schedule_image(&mut self, data: &[u8]) -> Result<(), StoreError> {
+        validate_schedule_image(data)?;
+        #[cfg(test)]
+        if let Some(memory) = &mut self.memory {
+            if memory.domain != Domain::ScheduledTasks {
+                return Err(StoreError::Denied);
+            }
+            let failure = memory.fail_next.take();
+            if failure == Some(false) {
+                return Err(StoreError::Io);
+            }
+            memory.schedule_image = Some(data.to_vec());
+            return if failure == Some(true) {
+                Err(StoreError::Io)
+            } else {
+                Ok(())
+            };
+        }
+        #[cfg(windows)]
+        if let Some(native) = &mut self.native {
+            return native.publish_schedule_image(data);
+        }
+        Err(StoreError::Unavailable)
+    }
+
     #[cfg(test)]
     pub(crate) fn memory(domain: Domain) -> Self {
         Self {
@@ -230,6 +302,7 @@ impl PrivateStore {
             memory: Some(MemoryStore {
                 domain,
                 records: Vec::new(),
+                schedule_image: None,
                 fail_next: None,
             }),
         }
@@ -270,6 +343,7 @@ pub(crate) fn new_id() -> Result<String, StoreError> {
 struct MemoryStore {
     domain: Domain,
     records: Vec<(String, Vec<u8>)>,
+    schedule_image: Option<Vec<u8>>,
     fail_next: Option<bool>,
 }
 
@@ -296,9 +370,20 @@ impl MemoryStore {
     }
 }
 
+fn validate_schedule_image(bytes: &[u8]) -> Result<(), StoreError> {
+    if bytes.is_empty() || bytes.len() > SCHEDULE_IMAGE_MAX {
+        return Err(StoreError::Capacity);
+    }
+    std::str::from_utf8(bytes).map_err(|_| StoreError::Corrupt)?;
+    Ok(())
+}
+
 #[cfg(windows)]
 mod windows {
-    use super::{valid_name, validate_payload, Domain, StoreError};
+    use super::{
+        valid_name, validate_payload, validate_schedule_image, Domain, StoreError, SCHEDULE_ACTIVE,
+        SCHEDULE_ACTIVE_FILE, SCHEDULE_STAGE,
+    };
     use crate::journal_privacy::{self, ObjectKind, OwnerSid};
     use serde::{Deserialize, Serialize};
     use sha2::{Digest, Sha256};
@@ -306,7 +391,7 @@ mod windows {
         ffi::c_void,
         fs::{File, OpenOptions},
         io::{Read, Seek, SeekFrom, Write},
-        os::windows::fs::OpenOptionsExt,
+        os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
         path::{Path, PathBuf},
     };
     use zeroize::Zeroizing;
@@ -360,6 +445,25 @@ mod windows {
             flags: *mut u32,
             file_system: *mut u16,
             file_system_capacity: u32,
+        ) -> i32;
+    }
+
+    // IO_STATUS_BLOCK contains a pointer-sized status union and ULONG_PTR.
+    #[repr(C)]
+    struct IoStatusBlock {
+        status_or_pointer: usize,
+        information: usize,
+    }
+
+    #[allow(non_snake_case)]
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn NtSetInformationFile(
+            file: *mut c_void,
+            status: *mut IoStatusBlock,
+            information: *const c_void,
+            length: u32,
+            class: i32,
         ) -> i32;
     }
 
@@ -678,7 +782,9 @@ mod windows {
                 lease_identity,
                 owner,
             };
-            store.records()?;
+            if domain != Domain::ScheduledTasks {
+                store.records()?;
+            }
             Ok(store)
         }
 
@@ -753,7 +859,11 @@ mod windows {
             {
                 return Err(StoreError::Corrupt);
             }
-            validate_payload(self.domain, payload.as_bytes())?;
+            if self.domain == Domain::ScheduledTasks && name == SCHEDULE_ACTIVE {
+                validate_schedule_image(payload.as_bytes())?;
+            } else {
+                validate_payload(self.domain, payload.as_bytes())?;
+            }
             self.owner
                 .validate_handle(file, ObjectKind::Record)
                 .map_err(map_error)?;
@@ -794,6 +904,13 @@ mod windows {
                     lease_seen = true;
                     continue;
                 }
+                if self.domain == Domain::ScheduledTasks
+                    && name == format!("{SCHEDULE_STAGE}.dpapi")
+                {
+                    // An unpublished staging object is never a journal record.
+                    // Publication validates its identity before removing it.
+                    continue;
+                }
                 let id = name.strip_suffix(".dpapi").ok_or(StoreError::Corrupt)?;
                 if !valid_name(id) || !names.insert(id.to_owned()) || names.len() > max_count {
                     return Err(StoreError::Corrupt);
@@ -821,6 +938,145 @@ mod windows {
             }
             records.sort_by(|a, b| a.0.cmp(&b.0));
             Ok(records)
+        }
+
+        fn open_schedule_object(&self, path: &Path) -> Result<Option<File>, StoreError> {
+            match OpenOptions::new()
+                .read(true)
+                .share_mode(1)
+                .custom_flags(OPEN_REPARSE)
+                .open(path)
+            {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(_) => Err(StoreError::Io),
+                Ok(file) => {
+                    self.owner
+                        .validate_handle(&file, ObjectKind::Record)
+                        .map_err(map_error)?;
+                    journal_privacy::object_identity(&file, ObjectKind::Record)
+                        .map_err(map_error)?;
+                    Ok(Some(file))
+                }
+            }
+        }
+
+        pub(super) fn schedule_image(&self) -> Result<Option<Vec<u8>>, StoreError> {
+            if self.domain != Domain::ScheduledTasks {
+                return Err(StoreError::Denied);
+            }
+            self.validate()?;
+            let Some(mut file) =
+                self.open_schedule_object(&self.directory.join(SCHEDULE_ACTIVE_FILE))?
+            else {
+                return Ok(None);
+            };
+            let bytes = self.read_file(SCHEDULE_ACTIVE, &mut file)?;
+            self.validate()?;
+            Ok(Some(bytes))
+        }
+
+        fn replace_schedule_image(file: &File) -> Result<(), StoreError> {
+            // NT FileRenameInformation with a null RootDirectory and a bare
+            // name keeps the source's parent. An absolute Win32 path asks the
+            // I/O manager to reopen the destination directory for writes and
+            // conflicts with the owner-validated read-only directory pins.
+            const FILE_RENAME_INFORMATION: i32 = 10;
+            const TARGET: &str = SCHEDULE_ACTIVE_FILE;
+            // Target is compile-time fixed ASCII; neither a path, an alternate
+            // data stream, nor a user-supplied name is accepted here.
+            const NAME_LENGTH: usize = TARGET.len();
+            #[repr(C)]
+            struct RenameInfo {
+                replace_if_exists: u32, // BOOLEAN over zero-initialised union
+                root_directory: *mut c_void,
+                name_bytes: u32,
+                name: [u16; NAME_LENGTH],
+            }
+            let mut info = RenameInfo {
+                replace_if_exists: 1,
+                root_directory: std::ptr::null_mut(),
+                name_bytes: (NAME_LENGTH * size_of::<u16>()) as u32,
+                name: [0; NAME_LENGTH],
+            };
+            for (unit, byte) in info.name.iter_mut().zip(TARGET.bytes()) {
+                *unit = u16::from(byte);
+            }
+            let mut result = IoStatusBlock {
+                status_or_pointer: 0,
+                information: 0,
+            };
+            // SAFETY: a synchronous, exclusive source File opened with DELETE
+            // is live across the call; repr(C) headers and the length-delimited
+            // UTF-16 array remain live, and the status block is writable.
+            let status = unsafe {
+                NtSetInformationFile(
+                    file.as_raw_handle(),
+                    &mut result,
+                    (&raw const info).cast(),
+                    size_of::<RenameInfo>() as u32,
+                    FILE_RENAME_INFORMATION,
+                )
+            };
+            if status != 0 {
+                #[cfg(test)]
+                eprintln!("schedule_fixture_rename_ntstatus=0x{:08X}", status as u32);
+                return Err(StoreError::Io);
+            }
+            Ok(())
+        }
+
+        pub(super) fn publish_schedule_image(&mut self, payload: &[u8]) -> Result<(), StoreError> {
+            if self.domain != Domain::ScheduledTasks {
+                return Err(StoreError::Denied);
+            }
+            validate_schedule_image(payload)?;
+            self.validate()?;
+            let active = self.directory.join(SCHEDULE_ACTIVE_FILE);
+            let stage = self.directory.join(format!("{SCHEDULE_STAGE}.dpapi"));
+            if let Some(discard) = self.open_schedule_object(&stage)? {
+                drop(discard);
+                // Fixed host-only name under exclusive lease and pinned ancestors.
+                std::fs::remove_file(&stage).map_err(|_| StoreError::Io)?;
+            }
+            let envelope = Envelope {
+                version: 1,
+                domain: self.domain.name().to_owned(),
+                name: SCHEDULE_ACTIVE.to_owned(),
+                payload: std::str::from_utf8(payload)
+                    .map_err(|_| StoreError::Corrupt)?
+                    .to_owned(),
+                payload_sha256: digest(payload),
+            };
+            let encoded = serde_json::to_vec(&envelope);
+            let _clear = Zeroizing::new(envelope.payload);
+            let encoded = Zeroizing::new(encoded.map_err(|_| StoreError::Corrupt)?);
+            let encrypted = crypt(self.domain, &encoded, false)?;
+            let mut file =
+                journal_privacy::create_schedule_stage(&stage, &self.owner).map_err(map_error)?;
+            let identity =
+                journal_privacy::object_identity(&file, ObjectKind::Record).map_err(map_error)?;
+            file.write_all(&encrypted).map_err(|_| StoreError::Io)?;
+            file.sync_all().map_err(|_| StoreError::Io)?;
+            if Zeroizing::new(self.read_file(SCHEDULE_ACTIVE, &mut file)?).as_slice() != payload {
+                return Err(StoreError::Corrupt);
+            }
+            self.validate()?;
+            Self::replace_schedule_image(&file)?;
+            // Do not reopen the published name until the no-sharing staging
+            // handle has closed. Its retained identity must match on reopen.
+            drop(file);
+            let mut committed = self
+                .open_schedule_object(&active)?
+                .ok_or(StoreError::Corrupt)?;
+            if journal_privacy::object_identity(&committed, ObjectKind::Record)
+                .map_err(map_error)?
+                != identity
+                || Zeroizing::new(self.read_file(SCHEDULE_ACTIVE, &mut committed)?).as_slice()
+                    != payload
+            {
+                return Err(StoreError::Corrupt);
+            }
+            self.validate()
         }
 
         pub(super) fn append(&mut self, name: &str, payload: &[u8]) -> Result<(), StoreError> {
@@ -896,6 +1152,51 @@ mod windows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn scheduled_image_publish_preserves_pinned_directory_and_preceding_image() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let base = std::env::temp_dir().join(format!(
+            "aster-schedule-publish-fixture-{}",
+            new_id().unwrap()
+        ));
+        std::fs::create_dir(&base).unwrap();
+        {
+            let mut store = PrivateStore::open(&base, Domain::ScheduledTasks).unwrap();
+            assert_eq!(store.schedule_image().unwrap(), None);
+            let prior = br#"{"revision":1}"#;
+            let next = br#"{"revision":2}"#;
+            store
+                .publish_schedule_image(prior)
+                .expect("publish with the restrictive directory pins active");
+            let active = base
+                .join("com.comzulca.aster-desktop-private-v1")
+                .join("scheduled-tasks-v1")
+                .join(SCHEDULE_ACTIVE_FILE);
+            // An ordinary reader can temporarily deny replacement. This is
+            // separate from the directory pins, which must remain throughout.
+            let reader = std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(1)
+                .open(active)
+                .unwrap();
+            assert_eq!(store.publish_schedule_image(next), Err(StoreError::Io));
+            assert_eq!(
+                store.schedule_image().unwrap().as_deref(),
+                Some(prior.as_slice())
+            );
+            drop(reader);
+            store
+                .publish_schedule_image(next)
+                .expect("replace after releasing the extra reader");
+            assert_eq!(
+                store.schedule_image().unwrap().as_deref(),
+                Some(next.as_slice())
+            );
+        }
+        std::fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn isolated_mutation_fixture_domain_has_exact_separate_fixed_limits() {

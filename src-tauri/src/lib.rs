@@ -1,5 +1,6 @@
-//! A fixed Contributor transport, temporary originals and
+//! A fixed OpenAI Luna text transport and
 //! bounded finance. WebView messages are intent, never authority or secrets.
+mod addon_profiles;
 mod admission;
 mod attachment_fixture;
 mod attachment_processing;
@@ -7,6 +8,10 @@ mod attachment_worker;
 mod attachments;
 mod blender;
 mod budget;
+mod calendar_api;
+mod calendar_contract;
+mod calendar_host;
+mod calendar_session;
 #[cfg(test)]
 mod compaction_store_fixture; // Commit-last qualification; no runtime writer.
 mod contributor;
@@ -18,6 +23,12 @@ mod credential_fixture;
 mod credential_validation;
 mod customization;
 mod customization_generation;
+mod drive_api;
+mod drive_host;
+mod drive_session;
+mod excel_host;
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+mod excel_workbook;
 #[cfg(test)]
 mod full_window_admission; // Content-free capacity core only; no active compaction.
 mod full_window_wire; // Stateless text representation fixtures only.
@@ -28,24 +39,48 @@ mod github_credential;
 mod github_host;
 #[cfg(test)]
 mod github_mutation; // Private synthetic fixtures only; no runtime mutation capability.
+mod gmail_api;
+mod gmail_host;
+mod gmail_session;
+mod google_auth_host;
+mod google_oauth;
 mod history;
 #[cfg(test)]
 mod host_attachments_tests;
 #[cfg(windows)]
 mod journal_privacy;
+mod luna;
 mod native_operation_lease;
 mod native_review;
 mod native_visual;
 #[cfg(windows)]
 mod new_file; // Shared file identity types and frozen recovery, no IPC routes.
+mod office_export;
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+mod office_package;
+mod outlook_email;
+mod outlook_host;
+mod outlook_session;
 mod personalization;
 mod policy;
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+mod powerpoint_deck;
+mod powerpoint_host;
 mod private_store;
 mod processed_history;
 mod projects;
-mod provider;
+#[allow(dead_code)]
+mod provider; // Legacy transport fixtures; no production command dispatches to Meta.
 mod release_lifecycle;
 mod render_trace;
+mod scheduled_tasks;
+#[cfg(any(windows, test))]
+mod slack_api;
+mod slack_host;
+#[cfg(any(windows, test))]
+mod slack_intent;
+#[cfg(any(windows, test))]
+mod slack_journal;
 mod speech;
 mod startup;
 #[cfg(test)]
@@ -54,11 +89,16 @@ mod webview_render_observer;
 mod webview_vault_privacy;
 mod window_controls;
 mod window_guard;
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+mod word_document;
+mod word_host;
 #[allow(dead_code)]
 mod workspace; // Shared privacy error types/frozen recovery, no v0.2 capability.
 
 use attachment_processing::ProcessedContent;
-use attachments::{AdmittedAttachment, AttachmentKind, AttachmentMetadata, AttachmentRegistry};
+#[cfg(test)]
+use attachments::AttachmentKind;
+use attachments::{AdmittedAttachment, AttachmentMetadata, AttachmentRegistry};
 use budget::{Budget, BudgetStatus, Configuration, FiscalIntent, MonthlyIntent};
 use contributor::{Contributor, ContributorStatus};
 use credential::CredentialStore;
@@ -72,7 +112,7 @@ use policy::{
 };
 use private_store::StoreError;
 use processed_history::ProcessedHistory;
-use provider::{ProviderFailure, ProviderOutcome, ProviderTerminal, ReasoningEffort};
+use provider::{ProviderFailure, ProviderTerminal, ReasoningEffort};
 use serde::{Deserialize, Serialize};
 use std::{
     panic::AssertUnwindSafe,
@@ -93,6 +133,8 @@ const STREAM_EVENT: &str = "aster://stream";
 const COMMANDS: &[&str] = &[
     "get_app_status",
     "get_release_check_status",
+    "get_scheduled_tasks",
+    "update_scheduled_tasks",
     "configure_meta_credential",
     "remove_meta_credential",
     "verify_meta_credential",
@@ -113,6 +155,19 @@ const COMMANDS: &[&str] = &[
     "create_obsidian_topic",
     "create_obsidian_note",
     "render_blender_preview",
+    "export_word_document",
+    "export_excel_workbook",
+    "choose_powerpoint_picture",
+    "export_powerpoint",
+    "get_outlook_email_status",
+    "outlook_email_action",
+    "get_gmail_status",
+    "gmail_action",
+    "get_drive_status",
+    "drive_action",
+    "get_calendar_status",
+    "calendar_action",
+    "slack_connector",
     "get_github_status",
     "begin_github_connection",
     "poll_github_connection",
@@ -168,8 +223,15 @@ struct Host {
     credential_validation: Mutex<Result<CredentialValidation, StoreError>>,
     personalization: Mutex<Result<personalization::Personalization, StoreError>>,
     customization: Mutex<Result<customization::Customization, StoreError>>,
+    scheduled_tasks: Mutex<()>,
     projects: Mutex<Result<projects::Projects, StoreError>>,
+    gmail: Mutex<gmail_session::Session>,
+    drive: Mutex<drive_session::Session>,
+    calendar: Mutex<calendar_session::Session>,
+    outlook: Mutex<outlook_session::Session>,
     github: Mutex<github_host::GithubHost>,
+    #[cfg(windows)]
+    slack_session: tokio::sync::Mutex<Option<slack_host::Session>>,
     obsidian: obsidian::Vault,
     vault_form_privacy: webview_vault_privacy::VaultFormPrivacy,
     sessions: Mutex<SessionState>,
@@ -209,17 +271,92 @@ fn now() -> Result<u64, String> {
         .map_err(|_| "clock_unavailable".into())
 }
 fn trusted(window: &WebviewWindow) -> Result<(), String> {
-    if window.label() == MAIN_WINDOW {
-        Ok(())
-    } else {
-        Err("caller_denied".into())
+    if window.label() != MAIN_WINDOW {
+        return Err("caller_denied".into());
     }
+    let url = window.url().map_err(|_| "caller_denied".to_owned())?;
+    if !window_guard::main_document_origin(
+        &url,
+        cfg!(windows),
+        cfg!(debug_assertions) && tauri::is_dev(),
+    ) {
+        return Err("caller_denied".into());
+    }
+    Ok(())
 }
 fn code(error: StoreError) -> String {
     error.code().into()
 }
 fn persistent(value: &mut Result<Persistence, StoreError>) -> Result<&mut Persistence, String> {
     value.as_mut().map_err(|e| code(*e))
+}
+
+#[tauri::command]
+async fn get_scheduled_tasks(
+    window: WebviewWindow,
+    app: tauri::AppHandle,
+) -> Result<scheduled_tasks::Snapshot, String> {
+    trusted(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let host = app.state::<Host>();
+        let _guard = host
+            .scheduled_tasks
+            .lock()
+            .map_err(|_| "state_unavailable")?;
+        open_schedule(&app)?.snapshot().map_err(code)
+    })
+    .await
+    .map_err(|_| "state_unavailable")?
+}
+
+#[tauri::command]
+async fn update_scheduled_tasks(
+    window: WebviewWindow,
+    app: tauri::AppHandle,
+    input: scheduled_tasks::UpdateIntent,
+) -> Result<scheduled_tasks::Snapshot, String> {
+    trusted(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let host = app.state::<Host>();
+        let _native_guard = host.enter_native_dialog()?;
+        host.idle()?;
+        let _schedule_guard = host
+            .scheduled_tasks
+            .lock()
+            .map_err(|_| "state_unavailable")?;
+        open_schedule(&app)?.update(input, now()?).map_err(code)
+    })
+    .await
+    .map_err(|_| "state_unavailable")?
+}
+
+fn open_schedule(app: &tauri::AppHandle) -> Result<scheduled_tasks::Scheduler, String> {
+    let base = app
+        .path()
+        .local_data_dir()
+        .map_err(|_| code(StoreError::Unavailable))?;
+    scheduled_tasks::Scheduler::open(&base).map_err(code)
+}
+
+fn start_schedule_worker(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let Some(host) = app.try_state::<Host>() else {
+            return;
+        };
+        while !host.expiry_shutdown.load(Ordering::Acquire) && !host.window_close.is_closing() {
+            // Hold the process gate and the native writer lease for one tick,
+            // not for the application lifetime. A competing writer gets no retry
+            // of its intent; the next read acquires the latest durable revision.
+            {
+                if let (Ok(time), Ok(_guard)) = (now(), host.scheduled_tasks.lock()) {
+                    if let Ok(mut scheduler) = open_schedule(&app) {
+                        scheduler.tick(time);
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_secs(5));
+        }
+    });
 }
 
 #[tauri::command]
@@ -838,6 +975,16 @@ struct StreamEvent<'a> {
 }
 
 const APP_STATUS_PROTOCOL: u32 = 6;
+const MODEL_ATTACHMENTS_QUALIFIED: bool = false;
+const LUNA_LIVE_CONFIGURED: bool = cfg!(feature = "luna-live-acceptance");
+
+fn require_luna_live_build() -> Result<(), String> {
+    if LUNA_LIVE_CONFIGURED {
+        Ok(())
+    } else {
+        Err("luna_qualification_required".into())
+    }
+}
 
 #[tauri::command]
 fn get_release_check_status(
@@ -854,7 +1001,7 @@ fn get_app_status(window: WebviewWindow, host: State<'_, Host>) -> Result<AppSta
     let time = now()?;
     let mut state = host.persistent.lock().map_err(|_| "state_unavailable")?;
     let p = persistent(&mut state)?;
-    let budget = p.budget.status(time);
+    let budget = p.budget.status_luna(time);
     let contributor = p.contributor.status(time);
     let history_available = p.history.list().is_ok();
     let active = host
@@ -863,8 +1010,12 @@ fn get_app_status(window: WebviewWindow, host: State<'_, Host>) -> Result<AppSta
         .map_err(|_| "state_unavailable")?
         .active_count()
         != 0;
-    let key = host.credentials.read_configured();
-    let credential_available = key.is_ok();
+    let key = if LUNA_LIVE_CONFIGURED {
+        host.credentials.read_configured()
+    } else {
+        Ok(None)
+    };
+    let credential_available = LUNA_LIVE_CONFIGURED && key.is_ok();
     let configured = matches!(key, Ok(Some(_)));
     let credential_validation = credential_state(key, |key| {
         host.credential_validation
@@ -876,6 +1027,8 @@ fn get_app_status(window: WebviewWindow, host: State<'_, Host>) -> Result<AppSta
     let writable = p.history.can_append_request().unwrap_or(false) && p.budget.can_append_request();
     let availability = if !cfg!(windows) {
         "unsupported"
+    } else if !LUNA_LIVE_CONFIGURED {
+        "qualification_required"
     } else if !history_available || !credential_available || !writable {
         "attention_required"
     } else if active {
@@ -892,7 +1045,7 @@ fn get_app_status(window: WebviewWindow, host: State<'_, Host>) -> Result<AppSta
         "attention_required"
     } else if !budget.configured {
         "needs_budget"
-    } else if !p.budget.available(time) {
+    } else if p.budget.review_luna_charge(time).is_err() {
         "attention_required"
     } else {
         "ready"
@@ -906,13 +1059,14 @@ fn get_app_status(window: WebviewWindow, host: State<'_, Host>) -> Result<AppSta
         default_model: DEFAULT_MODEL,
         models: [ModelDisplay {
             id: DEFAULT_MODEL,
-            label: "Muse Spark 1.3 Contributor",
+            label: "GPT-6 Luna · Standard",
         }],
         active_request: active,
         project_selected: false,
         project_label: None,
         capabilities: Capabilities {
-            attachment_import: cfg!(windows)
+            attachment_import: MODEL_ATTACHMENTS_QUALIFIED
+                && cfg!(windows)
                 && p.processed
                     .as_ref()
                     .ok()
@@ -949,6 +1103,7 @@ fn invalidate_identity_context(host: &Host) -> Result<(), String> {
     let p = persistent(&mut state)?;
     // Revoke first, so a failed history write cannot leave permission valid.
     p.contributor.set(false, now()?).map_err(code)?;
+    p.budget.invalidate_luna_profile(now()?).map_err(code)?;
     p.history.invalidate_continuation(now()?).map_err(code)
 }
 #[tauri::command]
@@ -960,6 +1115,7 @@ async fn configure_meta_credential(
     trusted(&window)?;
     let guard = host.enter_native_dialog()?;
     host.idle()?;
+    require_luna_live_build()?;
     // No key is read or sent to the WebView; saved history and finances survive.
     let hwnd = owner(&window)?;
     let worker_lease = guard.worker_lease();
@@ -1024,6 +1180,7 @@ async fn verify_credential_inner(
     guard: &NativeOperationLease,
     identity_already_reset: bool,
 ) -> Result<ValidationReceipt, String> {
+    require_luna_live_build()?;
     if !host.credentials.configured().map_err(|e| e.code())? {
         return Ok(ValidationReceipt {
             state: ValidationState::Missing,
@@ -1031,9 +1188,9 @@ async fn verify_credential_inner(
     }
     require_provider_metadata_budget(host)?;
     if !review(window, operation(serde_json::json!({
-        "operation":"Verify configured Meta API credential",
-        "destination":provider::MODEL_VALIDATION_ENDPOINT,
-        "effect":"One fixed model metadata GET. The native key is sent only to Meta. No conversation, attachment, Personalization or inference is sent. An unrecognized key requires fresh Contributor consent and starts a new continuation; saved conversations and spending records remain. This proves authentication/model access only, not quota or billing. No automatic retry."
+        "operation":"Verify configured OpenAI API credential",
+        "destination":luna::MODEL_ENDPOINT,
+        "effect":"One fixed model metadata GET. The native key is sent only to api.openai.com. No conversation, attachment, Personalization or inference is sent. An unrecognized key requires a fresh OpenAI data-use review and starts a new continuation; saved conversations and spending records remain. This proves authentication/model access only, not quota or billing. No automatic retry."
     }))?, guard).await? {
         return Err("credential_review_cancelled".into());
     }
@@ -1049,7 +1206,7 @@ async fn verify_credential_inner(
         invalidate_identity_context(host)?;
     }
     require_provider_metadata_budget(host)?;
-    let result = provider::verify_registered_model(key.clone()).await;
+    let result = luna::verify_registered_model(key.clone()).await;
     // A concurrent external credential edit cannot validate different bytes.
     let current = host.credentials.read_configured().map_err(|e| e.code())?;
     let state = host
@@ -1080,7 +1237,7 @@ async fn remove_meta_credential(
     trusted(&window)?;
     let guard = host.enter_native_dialog()?;
     host.idle()?;
-    if !review(&window,operation(serde_json::json!({"operation":"Remove Meta API credential","target":"AsterDesktop/MetaModelAPI/v1","preserved":"Earlier provider credentials, protected conversation display history and financial reservations remain."}))?, &guard).await? {return Ok(CredentialStatus{configured:host.credentials.configured().map_err(|e|e.code())?});}
+    if !review(&window,operation(serde_json::json!({"operation":"Remove OpenAI API credential","target":crate::credential::OPENAI_TARGET,"preserved":"Earlier provider credentials, protected conversation display history and financial reservations remain."}))?, &guard).await? {return Ok(CredentialStatus{configured:host.credentials.configured().map_err(|e|e.code())?});}
     // A full/unavailable proof or history store must never prevent the owner
     // deleting the native secret. Revocation still latches closed first.
     let revocation = invalidate_identity(&host);
@@ -1101,13 +1258,12 @@ async fn accept_contributor_terms(
         return Err("contributor_policy_expired".into());
     }
     let document = operation(
-        serde_json::json!({"operation":"Contributor owner attestation","termsRevision":contributor::TERMS_REVISION,
-        "model":DEFAULT_MODEL,"destination":provider::ENDPOINT,"disclosure":"Meta Contributor may use prompts and answers for training. Personal, sensitive and confidential content, including private source code, must not be sent. Every complete request and prior answer needs fresh native review.",
-        "ownerAttestation":"I have checked that my account, territory and intended use are eligible for this direct Meta API. I use a direct API key, not a coding-harness subscription key. Aster has not verified account entitlement.",
-        "spending":"Cancelling, refusing or failing after dispatch does not establish zero cost. Missing usage requires statement-confirmed reconciliation. Aster's reviewed monthly limit does not cap other clients or guarantee Meta's invoice.",
-        "terms":"https://dev.meta.ai/legal/terms-of-service","geography":"https://dev.meta.ai/legal/geographic-use-policy",
-        "geographyRevision":contributor_policy::GEOGRAPHY_REVISION,"policyReviewedOn":contributor_policy::REVIEWED_ON,
-        "versionExpiryUnix":host.release_lifecycle.deadline(),"versionExpiryMeaning":"This build stops new sends 14 days after a newer stable Windows release becomes available. This is not Meta key or account expiry."}),
+        serde_json::json!({"operation":"OpenAI Luna Standard use and disclosure review","termsRevision":contributor::OPENAI_TERMS_REVISION,
+        "model":DEFAULT_MODEL,"destination":luna::ENDPOINT,"disclosure":"Only eligible public or synthetic text is admitted. Aster sends the exact separately approved input with response storage disabled; this is not a promise of zero provider retention. No tools or connector content are sent automatically.",
+        "ownerAttestation":"I checked that my direct OpenAI API project and intended use are permitted. Aster does not verify my full account entitlements or provider retention settings.",
+        "spending":"Cancel, refusal or failure after dispatch may cost money. Uncertain usage requires statement-confirmed reconciliation. The local limit excludes activity outside Aster and is not the invoice.",
+        "usagePolicies":"https://openai.com/policies/usage-policies/","apiDataControls":"https://developers.openai.com/api/docs/guides/your-data",
+        "modelContract":"https://developers.openai.com/api/docs/models/gpt-6-luna","versionExpiryUnix":host.release_lifecycle.deadline()}),
     )?;
     if !review(&window, document, &guard).await? {
         return Ok(TermsReceipt { accepted: false });
@@ -1148,8 +1304,8 @@ async fn configure_budget(
         )
     };
     let document = operation(
-        serde_json::json!({"operation":"Confirm bounded Meta billing profile","billingProfile":{"accountId": input.account_id, "gbpPerUsdPpm": input.gbp_per_usd_ppm, "marginBps": input.margin_bps, "paymentBps": input.payment_bps, "validUntilUnix":input.valid_until_unix},"currentLedger":status,"previousPeriodAndClock":period_review,
-        "period":budget::period(time).map_err(code)?,"policyReviewedOn":contributor_policy::REVIEWED_ON,"statement":"I have checked the actual date, London calendar month, GBP/USD exchange rate, positive margin and payment charges. These declared bounds apply only until the stated expiry. The effective VAT rate is set through the separately confirmed monthly Usage policy. This does not change the monthly limit, reset charges or clear reservations. Aster does not independently verify the conversion rate, charges or tax treatment.","noReset":true}),
+        serde_json::json!({"operation":"Confirm bounded OpenAI Luna Standard billing profile","billingProfile":{"accountId": input.account_id, "gbpPerUsdPpm": input.gbp_per_usd_ppm, "marginBps": input.margin_bps, "paymentBps": input.payment_bps, "validUntilUnix":input.valid_until_unix},"currentLedger":status,"previousPeriodAndClock":period_review,
+        "period":budget::period(time).map_err(code)?,"policyReviewedOn":contributor_policy::REVIEWED_ON,"statement":"I checked my OpenAI project uses Standard pricing, the London calendar month, GBP/USD bounds, positive margin, and payment charges. Local charges conservatively include the possible regional premium. These declared bounds apply only until the stated expiry. The effective VAT rate is set through the separately confirmed monthly Usage policy. This does not change the monthly limit, reset charges or clear reservations. Aster does not independently verify the conversion rate, charges or tax treatment.","noReset":true}),
     )?;
     if !review(&window, document, &guard).await? {
         return Ok(BudgetReceipt { configured: false });
@@ -1164,7 +1320,7 @@ async fn configure_budget(
     p.budget
         .validate_configuration_review(&input, time, commit_time)
         .map_err(code)?;
-    let old_account = p.budget.status(commit_time).account_id;
+    let old_account = p.budget.status_luna(commit_time).account_id;
     if old_account
         .as_deref()
         .is_some_and(|id| id != input.account_id)
@@ -1172,7 +1328,7 @@ async fn configure_budget(
         p.contributor.set(false, now()?).map_err(code)?;
         p.history.invalidate_continuation(now()?).map_err(code)?;
     }
-    p.budget.configure(input, time, now()?).map_err(code)?;
+    p.budget.configure_luna(input, time, now()?).map_err(code)?;
     Ok(BudgetReceipt { configured: true })
 }
 #[tauri::command]
@@ -1265,7 +1421,7 @@ async fn reconcile_budget(
         )
     };
     let document = operation(
-        serde_json::json!({"operation":"Statement-confirmed reconciliation, not API-measured usage","pending":pending,"originalAccountAndQuote":original_quote,"confirmedChargeNanoGbp":charge.to_string(),"ownerAttestation":"I have checked the original account's Meta dashboard or invoice and this is the exact final GBP charge attributable to this request, including currency conversion, tax and payment costs. A zero amount requires explicit evidence that no charge occurred; an undispatched reservation is not API-measured billed usage. This does not reset other requests or the financial ledger. A charge exceeding the reserved bound blocks new dispatch pending engineering review."}),
+        serde_json::json!({"operation":"Statement-confirmed reconciliation, not API-measured usage","pending":pending,"originalAccountAndQuote":original_quote,"confirmedChargeNanoGbp":charge.to_string(),"ownerAttestation":"I checked the original provider and account shown in the saved quote against its dashboard or invoice and this is the exact final GBP charge attributable to this request, including currency conversion, tax and payment costs. A zero amount requires explicit evidence that no charge occurred; an undispatched reservation is not API-measured billed usage. This does not reset other requests or the financial ledger. A charge exceeding the reserved bound blocks new dispatch pending engineering review."}),
     )?;
     if !review(&window, document, &guard).await? {
         return Ok(ReconcileReceipt { reconciled: false });
@@ -1378,9 +1534,11 @@ fn create_conversation_for_origin(
     origin: SendOrigin,
 ) -> Result<Conversation, String> {
     trusted(&window)?;
+    if origin != SendOrigin::Conversation {
+        return Err("generation_unavailable".into());
+    }
     let _guard = host.enter_native_dialog()?;
     host.idle()?;
-    require_valid_credential(&host)?;
     if origin == SendOrigin::Conversation {
         host.attachments
             .lock()
@@ -1389,7 +1547,10 @@ fn create_conversation_for_origin(
     }
     let mut state = host.persistent.lock().map_err(|_| "state_unavailable")?;
     host.idle()?;
-    persistent(&mut state)?.history.create(now()?).map_err(code)
+    persistent(&mut state)?
+        .history
+        .create_luna(now()?)
+        .map_err(code)
 }
 #[tauri::command]
 fn load_conversation(
@@ -1471,6 +1632,7 @@ fn checked_history(
     Ok(conversation)
 }
 
+#[cfg(test)]
 fn attachment_prompt(message: &str, files: &[AdmittedAttachment]) -> Result<String, String> {
     if message.len() > policy::MAX_MESSAGE_BYTES {
         return Err("attachment_capacity".into());
@@ -1532,10 +1694,13 @@ async fn select_attachments(
     trusted(&window)?;
     let guard = host.enter_native_dialog()?;
     host.idle()?;
-    require_valid_credential(&host)?;
-    if !cfg!(windows) || !admission::opaque_id(&input.conversation_id) {
+    if !MODEL_ATTACHMENTS_QUALIFIED
+        || !cfg!(windows)
+        || !admission::opaque_id(&input.conversation_id)
+    {
         return Err("attachment_denied".into());
     }
+    require_valid_credential(&host)?;
     {
         let mut state = host.persistent.lock().map_err(|_| "state_unavailable")?;
         let p = persistent(&mut state)?;
@@ -1706,6 +1871,7 @@ async fn send_message(
     send_message_for_origin(window, app, host, input, SendOrigin::Conversation).await
 }
 
+#[cfg(test)]
 fn select_send_attachments(
     origin: SendOrigin,
     ids: &[String],
@@ -1729,7 +1895,16 @@ async fn send_message_for_origin(
     if !admission::opaque_id(&input.conversation_id) || !admission::opaque_id(&input.request_id) {
         return Err("invalid_input".into());
     }
-    let model = Model::parse(&input.model_id).ok_or("model_denied")?;
+    if origin != SendOrigin::Conversation {
+        return Err("generation_unavailable".into());
+    }
+    require_luna_live_build()?;
+    let model = Model::parse(&input.model_id)
+        .filter(|m| *m == Model::Luna)
+        .ok_or("model_denied")?;
+    if !input.attachment_ids.is_empty() {
+        return Err("attachment_unavailable".into());
+    }
     let class = admission::validate_new_message(&input.data_class, &input.message)
         .map_err(str::to_owned)?;
     let effort = ReasoningEffort::parse(&input.reasoning_effort).ok_or("reasoning_denied")?;
@@ -1737,29 +1912,14 @@ async fn send_message_for_origin(
     host.idle()?;
     host.release_lifecycle.require_current(now()?)?;
     require_valid_credential(&host)?;
-    let files = select_send_attachments(origin, &input.attachment_ids, || {
-        host.attachments
-            .lock()
-            .map_err(|_| "state_unavailable")?
-            .consume(
-                &input.conversation_id,
-                &input.request_id,
-                &input.attachment_ids,
-            )
-            .map_err(|e| e.code().to_owned())
-    })?;
-    if files.iter().any(|file| !file.still_valid()) {
-        return Err("attachment_expired".into());
-    }
-    let complete_prompt = attachment_prompt(&input.message, &files)?;
-    admission::validate_new_message(&input.data_class, &complete_prompt).map_err(str::to_owned)?;
+    let complete_prompt = input.message.clone();
     let (admitted, charge_review) = {
         let mut state = host.persistent.lock().map_err(|_| "state_unavailable")?;
         let p = persistent(&mut state)?;
-        checked_conversation(p, &input.conversation_id)?;
-        if !files.is_empty() {
-            p.processed.as_ref().map_err(|e| code(*e))?;
+        if !p.history.admit_luna(&input.conversation_id).map_err(code)? {
+            return Err("legacy_conversation_read_only".into());
         }
+        checked_conversation(p, &input.conversation_id)?;
         if !p.contributor.status(now()?).accepted {
             return Err("contributor_terms_required".into());
         }
@@ -1770,7 +1930,7 @@ async fn send_message_for_origin(
         }
         let charge = p
             .budget
-            .review_charge(budget_time)
+            .review_luna_charge(budget_time)
             .map_err(|_| "budget_attention_required")?;
         if !p.history.can_append_request().map_err(code)? {
             return Err("private_store_capacity".into());
@@ -1791,7 +1951,7 @@ async fn send_message_for_origin(
             .collect::<Vec<_>>();
         let mut sessions = host.sessions.lock().map_err(|_| "state_unavailable")?;
         sessions
-            .restore_completed(&input.conversation_id, &turns)
+            .restore_completed_for_model(&input.conversation_id, model, &turns)
             .map_err(|e| e.code())?;
         let admitted = sessions
             .reserve(
@@ -1807,39 +1967,17 @@ async fn send_message_for_origin(
     let mut reserved = false;
     let prepared=async {
         admission::validate_context(&admitted.messages).map_err(str::to_owned)?;
-        let mut media = Vec::new(); let mut previews = Vec::new();
-        for file in &files {
-            if !file.still_valid() { return Err("attachment_expired".into()); }
-            match &file.processed {
-                ProcessedContent::Text(_) => (),
-                ProcessedContent::Pages(pages) if file.metadata.kind == AttachmentKind::Pdf => {
-                    media.push(provider::InlineMedia::Pdf(&file.original));
-                    previews.extend(visual_pages(&file.processed,&file.metadata.label)?);
-                    if pages.len() != file.metadata.page_count { return Err("attachment_conflict".into()); }
-                }
-                ProcessedContent::Pages(pages) => {
-                    let page = pages.first().filter(|_|pages.len()==1).ok_or("attachment_conflict")?;
-                    media.push(provider::InlineMedia::Png(&page.png));
-                    previews.extend(visual_pages(&file.processed,&file.metadata.label)?);
-                }
-            }
-        }
-        let body=provider::exact_body_with_media(model,&admitted.messages,effort,&media).map_err(|e|e.code().to_owned())?;
-        let sources:Vec<_> = files.iter().map(|file|serde_json::json!({"metadata":file.metadata,"sourceSha256":file.source_sha256,"egress":if file.metadata.kind==AttachmentKind::Pdf{"Exact native PDF inline"}else if file.metadata.kind==AttachmentKind::Image{"Complete normalised PNG inline"}else{"Complete processed text in newest prompt"}})).collect();
-        let metadata=serde_json::json!({"protocolVersion":APP_STATUS_PROTOCOL,"policyVersion":POLICY_VERSION,"requestId":input.request_id,"conversationId":input.conversation_id,"dataClass":class.as_str(),"reasoningEffort":input.reasoning_effort,"model":DEFAULT_MODEL,"maximumCompletionTokens":8192,"estimatedMaximumGbp":charge_review.estimated_maximum_gbp(),"spendingPeriodLondon":charge_review.period(),"priceMeaning":"A conservative per-request estimate using declared conversion, margin, VAT and fees, not the final provider charge or card bill.","attachments":sources,"completeOriginalAttestation":"The selected classification applies to the complete original including PDF metadata, embedded or hidden objects, not just visible pages. I have established rights and eligibility. Meta may use inputs and outputs for training. Page preview cannot prove that hidden content is absent.","nativeAuthority":"One exact body only. Original allocations expire after five minutes; no tools, file or browser authority. Processed visual history is local only; reattach for another complete native reading."}).to_string();
-        let document=ReviewDocument::disclosure_with_context(&body,&metadata).map_err(|_|"native_review_unavailable".to_owned())?;
-        let document=if previews.is_empty(){document}else{document.with_visuals(previews).map_err(|_|"native_review_unavailable".to_owned())?};
-        let document=if let Some(deadline)=files.iter().map(AdmittedAttachment::deadline).min(){document.with_source_deadline(deadline)}else{document};
+        let body=luna::exact_body(&admitted.messages,effort).map_err(|error|error.code().to_owned())?;
+        let metadata=serde_json::json!({"protocolVersion":APP_STATUS_PROTOCOL,"policyVersion":POLICY_VERSION,"requestId":input.request_id,"conversationId":input.conversation_id,"dataClass":class.as_str(),"model":DEFAULT_MODEL,"maximumCompletionTokens":luna::MAX_OUTPUT_TOKENS,"financialAccountAlias":charge_review.account_id(),"estimatedMaximumGbp":charge_review.estimated_maximum_gbp(),"spendingPeriodLondon":charge_review.period(),"priceMeaning":"Local conservative bound for Standard including possible long-context and regional pricing, declared conversion, margin, VAT and fees. Not the final provider charge or card bill.","nativeAuthority":"One exact text request. No attachments, connector data, tools, file or browser authority."}).to_string();
+        let document=ReviewDocument::disclosure_with_context(body.as_bytes(),&metadata).map_err(|_|"native_review_unavailable".to_owned())?;
         let document=document.with_request_cancellation(admitted.cancellation.clone());
         if !review(&window,document,&guard).await?{return Err("disclosure_denied".into());}
-        if files.iter().any(|file|!file.still_valid()){return Err("attachment_expired".into());}
         if *admitted.cancellation.borrow(){return Err("cancelled".into());}
         host.release_lifecycle.require_current(now()?)?;
         let mut state=host.persistent.lock().map_err(|_|"state_unavailable")?;let p=persistent(&mut state)?;
         if !p.contributor.status(now()?).accepted{return Err("contributor_terms_required".into());}
         p.budget.reserve_reviewed(&input.request_id,now()?,&charge_review).map_err(code)?;reserved=true;
-        let bindings=if files.is_empty(){Vec::new()}else{p.processed.as_mut().map_err(|e|code(*e))?.append_batch(&input.conversation_id,&input.request_id,class.as_str(),&files).map_err(code)?};
-        p.history.begin_request_with_attachments(&input.conversation_id,&input.request_id,&complete_prompt,class.as_str(),now()?,bindings).map_err(code)?;recorded=true;
+        p.history.begin_request_with_attachments(&input.conversation_id,&input.request_id,&complete_prompt,class.as_str(),now()?,Vec::new()).map_err(code)?;recorded=true;
         let remaining=p.history.remaining_text(&input.conversation_id).map_err(code)?;
         // Reading only the native key occurs after review; a proven unsent
         // failure can release. A durable dispatch intent precedes networking.
@@ -1848,7 +1986,6 @@ async fn send_message_for_origin(
         if *admitted.cancellation.borrow(){return Err("cancelled".into());}
         let dispatch_time=now()?;
         host.release_lifecycle.require_current(dispatch_time)?;
-        if files.iter().any(|file|!file.still_valid()){return Err("attachment_expired".into());}
         if !p.contributor.status(dispatch_time).accepted{return Err("contributor_terms_required".into());}
         p.budget.mark_dispatch(&input.request_id,dispatch_time).map_err(code)?;
         Ok::<_,String>((body,key,remaining))
@@ -1929,8 +2066,7 @@ async fn send_message_for_origin(
             )
             .map_err(|_| ProviderFailure::InvalidContract)
         };
-        let outcome = AssertUnwindSafe(provider::stream_chat_exact(
-            model,
+        let outcome = AssertUnwindSafe(luna::send_exact(
             body,
             key,
             admitted.cancellation,
@@ -1938,13 +2074,7 @@ async fn send_message_for_origin(
         ))
         .catch_unwind()
         .await
-        .unwrap_or(ProviderOutcome {
-            answer: String::new(),
-            terminal: ProviderTerminal::Failed,
-            failure: Some(ProviderFailure::InvalidContract),
-            usage: None,
-            dispatched: true,
-        });
+        .unwrap_or_else(|_| luna::LunaOutcome::failed(ProviderFailure::InvalidContract, true));
         // Keep bounded text actually delivered even on a transport unwind.
         let answer = visible;
         let host = app.state::<Host>();
@@ -1974,7 +2104,7 @@ async fn send_message_for_origin(
                     }
                 } else if let Some(usage) = outcome.usage {
                     if p.budget
-                        .settle(&input.request_id, usage, now().unwrap_or(0))
+                        .settle_luna(&input.request_id, usage, now().unwrap_or(0))
                         .is_err()
                     {
                         error = Some("budget_attention_required".into());
@@ -2196,6 +2326,18 @@ pub fn run() {
                     });
             }
         })
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("aster-local-navigation")
+                .on_navigation(|webview, url| {
+                    webview.label() == MAIN_WINDOW
+                        && window_guard::main_document_origin(
+                            url,
+                            cfg!(windows),
+                            cfg!(debug_assertions) && tauri::is_dev(),
+                        )
+                })
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let gate =
@@ -2254,13 +2396,20 @@ pub fn run() {
                         .and_then(|base| personalization::Personalization::open(&base)),
                 ),
                 customization: Mutex::new(catalogue),
+                scheduled_tasks: Mutex::new(()),
                 projects: Mutex::new(
                     app.path()
                         .local_data_dir()
                         .map_err(|_| StoreError::Unavailable)
                         .and_then(|base| projects::Projects::open(&base)),
                 ),
+                gmail: Mutex::new(gmail_session::Session::default()),
+                drive: Mutex::new(drive_session::Session::default()),
+                calendar: Mutex::new(calendar_session::Session::default()),
+                outlook: Mutex::new(outlook_session::Session::default()),
                 github: Mutex::new(github),
+                #[cfg(windows)]
+                slack_session: tokio::sync::Mutex::new(None),
                 obsidian: obsidian::Vault::default(),
                 vault_form_privacy,
                 sessions: Mutex::new(SessionState::default()),
@@ -2270,10 +2419,16 @@ pub fn run() {
                 expiry_shutdown: AtomicBool::new(false),
                 window_close: window_guard::CloseState::default(),
             });
-            if cfg!(windows) && std::env::var_os("ASTER_DISABLE_LIVE").is_none() {
+            if release_lifecycle::STARTUP_DISCOVERY_ENABLED
+                && cfg!(windows)
+                && std::env::var_os("ASTER_DISABLE_LIVE").is_none()
+            {
                 tauri::async_runtime::spawn(release_lifecycle.watch());
             } else {
                 release_lifecycle.mark_check_unavailable();
+            }
+            if cfg!(windows) {
+                start_schedule_worker(app.handle().clone());
             }
             // Independent expiry cleanup. Grants deny exactly after their
             // monotonic deadline; allocations are dropped on the next scheduled
@@ -2287,6 +2442,18 @@ pub fn run() {
                 if host.expiry_shutdown.load(Ordering::Acquire) {
                     break;
                 }
+                if let Ok(mut session) = host.gmail.lock() {
+                    session.prune(std::time::Instant::now());
+                };
+                if let Ok(mut session) = host.drive.lock() {
+                    session.prune(std::time::Instant::now());
+                };
+                if let Ok(mut session) = host.calendar.lock() {
+                    session.prune(std::time::Instant::now());
+                };
+                if let Ok(mut session) = host.outlook.lock() {
+                    session.prune(std::time::Instant::now());
+                };
                 if let Ok(mut registry) = host.attachments.lock() {
                     registry.prune_expired();
                 };
@@ -2296,6 +2463,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_app_status,
             get_release_check_status,
+            get_scheduled_tasks,
+            update_scheduled_tasks,
             configure_meta_credential,
             remove_meta_credential,
             verify_meta_credential,
@@ -2316,6 +2485,19 @@ pub fn run() {
             create_obsidian_topic,
             create_obsidian_note,
             render_blender_preview,
+            word_host::export_word_document,
+            excel_host::export_excel_workbook,
+            powerpoint_host::choose_powerpoint_picture,
+            powerpoint_host::export_powerpoint,
+            outlook_host::get_outlook_email_status,
+            outlook_host::outlook_email_action,
+            gmail_host::get_gmail_status,
+            gmail_host::gmail_action,
+            drive_host::get_drive_status,
+            drive_host::drive_action,
+            calendar_host::get_calendar_status,
+            calendar_host::calendar_action,
+            slack_host::slack_connector,
             github_host::get_github_status,
             github_host::begin_github_connection,
             github_host::poll_github_connection,
@@ -2514,8 +2696,15 @@ mod tests {
             credential_validation: Mutex::new(Err(StoreError::Unavailable)),
             personalization: Mutex::new(Err(StoreError::Unavailable)),
             customization: Mutex::new(Err(StoreError::Unavailable)),
+            scheduled_tasks: Mutex::new(()),
             projects: Mutex::new(Err(StoreError::Unavailable)),
+            gmail: Mutex::new(gmail_session::Session::default()),
+            drive: Mutex::new(drive_session::Session::default()),
+            calendar: Mutex::new(calendar_session::Session::default()),
+            outlook: Mutex::new(outlook_session::Session::default()),
             github: Mutex::new(github_host::GithubHost::default()),
+            #[cfg(windows)]
+            slack_session: tokio::sync::Mutex::new(None),
             obsidian: obsidian::Vault::default(),
             vault_form_privacy: webview_vault_privacy::VaultFormPrivacy::default(),
             sessions: Mutex::new(SessionState::default()),

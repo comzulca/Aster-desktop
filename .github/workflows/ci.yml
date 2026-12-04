@@ -110,6 +110,7 @@ jobs:
           rustup toolchain install 1.97.0 --profile minimal
           cargo +1.97.0 test --manifest-path scripts/qa/codec-fixtures/Cargo.toml --locked
           cargo +1.97.0 test --manifest-path scripts/qa/zune-unit-fixtures/Cargo.toml --locked --lib --no-default-features --features std
+          cargo +1.97.0 test --manifest-path scripts/qa/schedule-fixtures/Cargo.toml --locked
 
   windows-host:
     needs: [source-policy, frontend, codec-source-fixtures]
@@ -224,6 +225,43 @@ jobs:
         run: |
           cargo test --manifest-path src-tauri/Cargo.toml --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compare fresh-process PDF lifecycles
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && (steps.complete-rust-fixtures.outcome == 'success' || steps.complete-rust-fixtures.outcome == 'failure') }}
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $case = 'attachment_processing::tests::scoped_pdf_factories_survive_two_successive_apartments'
+          $failures = [ordered]@{ 'serial-teardown' = 0; 'serial-held' = 0; 'paired-teardown' = 0; 'paired-held' = 0 }
+          $modes = @($failures.Keys)
+          $samples = 12
+          try {
+            for ($round = 1; $round -le $samples; $round++) {
+              foreach ($mode in $modes) {
+                if ($mode.EndsWith('-held')) { $env:ASTER_PDF_QA_HOLD_MTA = '1' }
+                else { Remove-Item Env:ASTER_PDF_QA_HOLD_MTA -ErrorAction SilentlyContinue }
+                $paired = $mode.StartsWith('paired-')
+                if ($paired) { $env:ASTER_PDF_QA_OVERLAP = '1' }
+                else { Remove-Item Env:ASTER_PDF_QA_OVERLAP -ErrorAction SilentlyContinue }
+                Write-Host ("PDF lifecycle: mode={0} sample={1}/{2}" -f $mode, $round, $samples)
+                $output = @(& cargo test --manifest-path src-tauri/Cargo.toml --locked --lib $case --color never -- --exact --test-threads=1 --nocapture 2>&1)
+                $code = $LASTEXITCODE
+                $output | ForEach-Object { Write-Host $_ }
+                if ($code -ne 0 -or -not ($output -match '^test result: ok\. 1 passed; 0 failed;') -or
+                    ($paired -and -not ($output -match 'PDF lifecycle overlap: second input rendezvous completed'))) {
+                  $failures[$mode]++
+                }
+              }
+            }
+          } finally {
+            Remove-Item Env:ASTER_PDF_QA_HOLD_MTA -ErrorAction SilentlyContinue
+            Remove-Item Env:ASTER_PDF_QA_OVERLAP -ErrorAction SilentlyContinue
+          }
+          foreach ($mode in $modes) {
+            Write-Host ("PDF lifecycle samples failed: {0}={1}/{2}" -f $mode, $failures[$mode], $samples)
+          }
+          if (($failures.Values | Measure-Object -Sum).Sum -gt 0) { exit 1 }
+          exit 0
       - name: Render the Blender fixture on Windows for connector changes
         if: github.event_name == 'pull_request'
         shell: pwsh

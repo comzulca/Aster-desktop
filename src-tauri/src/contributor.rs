@@ -7,7 +7,51 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
 
-pub(crate) use crate::contributor_policy::TERMS_REVISION;
+#[cfg(test)]
+use crate::contributor_policy::TERMS_REVISION;
+pub(crate) const OPENAI_TERMS_REVISION: &str = "openai-luna-std-2026-12-02";
+
+#[derive(Clone, Copy)]
+enum ConsentProfile {
+    OpenAiLuna,
+    #[cfg(test)]
+    LegacyMeta,
+}
+
+impl ConsentProfile {
+    fn revision(self) -> &'static str {
+        match self {
+            Self::OpenAiLuna => OPENAI_TERMS_REVISION,
+            #[cfg(test)]
+            Self::LegacyMeta => TERMS_REVISION,
+        }
+    }
+
+    fn accepts(self, revision: &str, version: u32, timestamp: u64, _accepted: bool) -> bool {
+        match self {
+            Self::OpenAiLuna => {
+                revision == OPENAI_TERMS_REVISION && version == 2 && timestamp >= 1_796_169_600
+            }
+            #[cfg(test)]
+            Self::LegacyMeta => {
+                (version == 1
+                    || (version == 2 && contributor_policy::record_version(timestamp) == 2))
+                    && [TERMS_REVISION, contributor_policy::LEGACY_REVISION].contains(&revision)
+                    && (!_accepted
+                        || contributor_policy::accepted_record_valid(version, revision, timestamp))
+            }
+        }
+    }
+
+    fn current(self, time: u64) -> bool {
+        self.accepts(
+            self.revision(),
+            contributor_policy::record_version(time),
+            time,
+            true,
+        )
+    }
+}
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContributorStatus {
@@ -38,12 +82,19 @@ pub struct Contributor {
     accepted: bool,
     maximum_time: u64,
     fault: bool,
+    profile: ConsentProfile,
 }
 impl Contributor {
     pub fn open(base: &Path) -> Result<Self, StoreError> {
-        Self::restore(PrivateStore::open(base, Domain::Terms)?)
+        Self::restore_for_profile(
+            PrivateStore::open(base, Domain::OpenAiTerms)?,
+            ConsentProfile::OpenAiLuna,
+        )
     }
-    fn replay(store: &PrivateStore) -> Result<(u64, String, bool, u64), StoreError> {
+    fn replay(
+        store: &PrivateStore,
+        profile: ConsentProfile,
+    ) -> Result<(u64, String, bool, u64), StoreError> {
         let mut ordered = BTreeMap::new();
         for (_, bytes) in store.records()? {
             let r: Record = serde_json::from_slice(&bytes).map_err(|_| StoreError::Corrupt)?;
@@ -53,31 +104,30 @@ impl Contributor {
         }
         let (mut sequence, mut head, mut accepted, mut time) = (0, String::new(), false, 0);
         for (_, (r, bytes)) in ordered {
-            if !(r.version == 1
-                || (r.version == 2 && contributor_policy::record_version(r.timestamp) == 2))
+            if !profile.accepts(&r.revision, r.version, r.timestamp, r.accepted)
                 || r.sequence != sequence + 1
                 || r.previous != head
                 || r.timestamp < time
-                || ![TERMS_REVISION, contributor_policy::LEGACY_REVISION]
-                    .contains(&r.revision.as_str())
-                || (r.accepted
-                    && !contributor_policy::accepted_record_valid(
-                        r.version,
-                        &r.revision,
-                        r.timestamp,
-                    ))
             {
                 return Err(StoreError::Corrupt);
             }
             sequence += 1;
             head = hash(&bytes);
-            accepted = r.accepted && r.revision == TERMS_REVISION;
+            accepted = r.accepted && r.revision == profile.revision();
             time = r.timestamp;
         }
         Ok((sequence, head, accepted, time))
     }
+    #[cfg(test)]
     fn restore(store: PrivateStore) -> Result<Self, StoreError> {
-        let (sequence, head, accepted, maximum_time) = Self::replay(&store)?;
+        Self::restore_for_profile(store, ConsentProfile::LegacyMeta)
+    }
+
+    fn restore_for_profile(
+        store: PrivateStore,
+        profile: ConsentProfile,
+    ) -> Result<Self, StoreError> {
+        let (sequence, head, accepted, maximum_time) = Self::replay(&store, profile)?;
         Ok(Self {
             store,
             sequence,
@@ -85,17 +135,19 @@ impl Contributor {
             accepted,
             maximum_time,
             fault: false,
+            profile,
         })
     }
     fn healthy(&self) -> bool {
         !self.fault
-            && Self::replay(&self.store)
+            && Self::replay(&self.store, self.profile)
                 .is_ok_and(|(n, h, _, _)| n == self.sequence && h == self.head)
     }
     pub fn set(&mut self, accepted: bool, now: u64) -> Result<(), StoreError> {
         if !self.healthy()
             || now < self.maximum_time
-            || (accepted && !contributor_policy::current(now))
+            || (accepted && !self.profile.current(now))
+            || (matches!(self.profile, ConsentProfile::OpenAiLuna) && !self.profile.current(now))
         {
             return Err(StoreError::Denied);
         }
@@ -103,7 +155,7 @@ impl Contributor {
             version: contributor_policy::record_version(now),
             sequence: self.sequence + 1,
             previous: self.head.clone(),
-            revision: TERMS_REVISION.into(),
+            revision: self.profile.revision().into(),
             accepted,
             timestamp: now,
         };
@@ -122,9 +174,9 @@ impl Contributor {
         let accepted = self.healthy()
             && self.accepted
             && now >= self.maximum_time
-            && contributor_policy::current(now);
+            && self.profile.current(now);
         ContributorStatus {
-            terms_revision: TERMS_REVISION,
+            terms_revision: self.profile.revision(),
             accepted,
             eligible: accepted,
         }

@@ -12,6 +12,8 @@
 //! remains proposal-only: a hash check followed by rename is not a safe CAS.
 
 pub(crate) mod obsidian;
+#[cfg(windows)]
+pub(crate) mod office_file;
 
 use std::collections::HashMap;
 #[cfg(windows)]
@@ -1449,7 +1451,7 @@ pub(crate) fn read_selected_attachment(
 }
 
 #[cfg(windows)]
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
 
     let digest = Sha256::digest(bytes);

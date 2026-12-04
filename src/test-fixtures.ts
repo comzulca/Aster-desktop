@@ -6,10 +6,10 @@ import { DEFAULT_MODEL, type AppStatus, type Bridge, type Conversation, type Str
 export const baseline: AppStatus = {
   protocolVersion: 6, policyVersion: 4, configured: true, credentialAvailable: true,
   credentialValidation: 'valid',
-  defaultModel: DEFAULT_MODEL, models: [{ id: DEFAULT_MODEL, label: 'Muse Spark 1.3 · Contributor' }],
+  defaultModel: DEFAULT_MODEL, models: [{ id: DEFAULT_MODEL, label: 'GPT-6 Luna · Standard' }],
   activeRequest: false, projectSelected: false, projectLabel: null,
   capabilities: { projectRead: false, proposals: false, applyNewFile: false, applyExistingFile: false, attachmentImport: false },
-  availability: 'ready', contributor: { termsRevision: '2026-10-09', accepted: true, eligible: true }, historyAvailable: true,
+  availability: 'ready', contributor: { termsRevision: 'openai-luna-std-2026-12-02', accepted: true, eligible: true }, historyAvailable: true,
   budget: { accountId: 'a'.repeat(32), pending: [], configured: true, period: '2026-10', limitNanoGbp: '89000000000', spentNanoGbp: '0', reservedNanoGbp: '0', remainingNanoGbp: '89000000000', warningLevel: 0, limitReached: false, monthResetsAt: 1793491200, monthlyPolicy: { limitPence: 8900, firstRemainingBps: 1000, secondRemainingBps: 500, taxBps: 2000 }, fiscalProfileConfigured: true, requiresReconciliation: false, configurationExpiresAt: 1790964000, configurationMaxUntil: 1796515200 },
 };
 export async function selectClassification(value: 'synthetic' | 'public_eligible') {

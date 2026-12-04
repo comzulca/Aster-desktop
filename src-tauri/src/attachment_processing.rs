@@ -50,10 +50,7 @@ impl TryFrom<u8> for InputKind {
 pub enum PdfFailureStage {
     InitialiseRuntime = 64,
     CreateInputStream = 65,
-    CreateInputWriter = 66,
-    WriteInput = 67,
-    StoreInput = 68,
-    DetachInput = 69,
+    // Codes 66–69 belonged to the retired input writer and remain unassigned.
     SeekInput = 70,
     LoadDocument = 71,
     InspectDocument = 72,
@@ -68,13 +65,9 @@ pub enum PdfFailureStage {
     ClosePage = 81,
 }
 impl PdfFailureStage {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 14] = [
         Self::InitialiseRuntime,
         Self::CreateInputStream,
-        Self::CreateInputWriter,
-        Self::WriteInput,
-        Self::StoreInput,
-        Self::DetachInput,
         Self::SeekInput,
         Self::LoadDocument,
         Self::InspectDocument,
@@ -100,10 +93,6 @@ impl PdfFailureStage {
         match self {
             Self::InitialiseRuntime => "pdf-initialise-runtime",
             Self::CreateInputStream => "pdf-create-input-stream",
-            Self::CreateInputWriter => "pdf-create-input-writer",
-            Self::WriteInput => "pdf-write-input",
-            Self::StoreInput => "pdf-store-input",
-            Self::DetachInput => "pdf-detach-input",
             Self::SeekInput => "pdf-seek-input",
             Self::LoadDocument => "pdf-load-document",
             Self::InspectDocument => "pdf-inspect-document",
@@ -537,25 +526,42 @@ fn admit_memory_stream_capabilities(can_read: bool, can_write: bool) -> windows:
 }
 
 #[cfg(windows)]
-fn new_memory_backing_stream() -> windows::core::Result<windows::Win32::System::Com::IStream> {
-    // Safety: None passes a null initial buffer and zero byte count, requesting
-    // fresh private memory. COM reference ownership retains the allocation.
-    // No caller-owned handle/buffer, file, custom loader or retry is involved.
-    unsafe { windows::Win32::UI::Shell::SHCreateMemStream(None) }.ok_or_else(|| {
+fn new_memory_backing_stream(
+    initial: Option<&[u8]>,
+) -> windows::core::Result<windows::Win32::System::Com::IStream> {
+    // The caller-provided slice must fit the existing source cap before the
+    // native shim converts its length to UINT. No handle, file or fallback.
+    if initial.is_some_and(|bytes| bytes.is_empty() || bytes.len() > MAX_SOURCE_BYTES) {
+        return Err(windows::core::Error::from_hresult(
+            windows::Win32::Foundation::E_INVALIDARG,
+        ));
+    }
+    // Safety: SHCreateMemStream uses the borrowed buffer only to initialize its
+    // private allocation. None requests the original empty output backing.
+    unsafe { windows::Win32::UI::Shell::SHCreateMemStream(initial) }.ok_or_else(|| {
         windows::core::Error::from_hresult(windows::Win32::Foundation::E_OUTOFMEMORY)
     })
 }
 
 #[cfg(windows)]
-fn new_memory_stream() -> windows::core::Result<windows::Storage::Streams::IRandomAccessStream> {
+fn new_memory_stream(
+    initial: Option<&[u8]>,
+) -> windows::core::Result<windows::Storage::Streams::IRandomAccessStream> {
     use windows::Win32::System::WinRT::{CreateRandomAccessStreamOverStream, BSOS_DEFAULT};
 
-    let backing = new_memory_backing_stream()?;
+    let backing = new_memory_backing_stream(initial)?;
     // Safety: the fixed documented adapter receives our owned COM stream;
     // its typed interface retains the backing. The adapter option is unchanged.
     let stream: windows::Storage::Streams::IRandomAccessStream =
         unsafe { CreateRandomAccessStreamOverStream(&backing, BSOS_DEFAULT) }?;
     admit_memory_stream_capabilities(stream.CanRead()?, stream.CanWrite()?)?;
+    if let Some(bytes) = initial {
+        if stream.Size()? != bytes.len() as u64 {
+            return Err(windows::core::Error::from_hresult(
+                windows::Win32::Foundation::E_FAIL,
+            ));
+        }
+    }
     Ok(stream)
 }
 
@@ -566,8 +572,7 @@ mod scoped_pdf_factories {
     use windows::Data::Pdf::{IPdfDocumentStatics, PdfDocument, PdfPageRenderOptions};
     use windows::Graphics::Imaging::{BitmapEncoder, IBitmapEncoderStatics};
     use windows::Storage::Streams::{
-        DataReader, DataWriter, IDataReaderFactory, IDataWriterFactory, IInputStream,
-        IOutputStream, IRandomAccessStream,
+        DataReader, IDataReaderFactory, IInputStream, IRandomAccessStream,
     };
     use windows::Win32::System::WinRT::IActivationFactory;
 
@@ -575,25 +580,6 @@ mod scoped_pdf_factories {
     // generated static FactoryCache. The pinned upstream factory loader and its
     // inherited internal recovery behavior remain unchanged; no Aster retry or
     // caller-selected class, IID, path or cached COM lifetime is introduced.
-    pub(super) fn data_writer<P0>(outputstream: P0) -> Result<DataWriter>
-    where
-        P0: Param<IOutputStream>,
-    {
-        let factory = factory::<DataWriter, IDataWriterFactory>()?;
-        // Safety: the pinned generated vtable and Param ABI match exactly. The
-        // borrowed parameter lives through the call; successful output transfers
-        // ownership once with Type::from_abi, preserving failed/null semantics.
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            (Interface::vtable(&factory).CreateDataWriter)(
-                Interface::as_raw(&factory),
-                outputstream.param().abi(),
-                &mut result__,
-            )
-            .and_then(|| Type::from_abi(result__))
-        }
-    }
-
     pub(super) fn data_reader<P0>(inputstream: P0) -> Result<DataReader>
     where
         P0: Param<IInputStream>,
@@ -700,153 +686,121 @@ mod pdf_test_diagnostic {
     }
 
     // Finite static byte strings only: no input, stage number or error formatting.
-    const OPERATIONS: [[[&[u8]; 2]; 18]; 2] = [
+    const OPERATIONS: [[[&[u8]; 2]; PdfFailureStage::ALL.len()]; 2] = [
         [
             [
-                b"ASTER_PDF_DIAG_V1|valid|64|enter\n",
-                b"ASTER_PDF_DIAG_V1|valid|64|leave\n",
+                b"ASTER_PDF_DIAG_V2|valid|64|enter\n",
+                b"ASTER_PDF_DIAG_V2|valid|64|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|valid|65|enter\n",
-                b"ASTER_PDF_DIAG_V1|valid|65|leave\n",
+                b"ASTER_PDF_DIAG_V2|valid|65|enter\n",
+                b"ASTER_PDF_DIAG_V2|valid|65|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|valid|66|enter\n",
-                b"ASTER_PDF_DIAG_V1|valid|66|leave\n",
+                b"ASTER_PDF_DIAG_V2|valid|70|enter\n",
+                b"ASTER_PDF_DIAG_V2|valid|70|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|valid|67|enter\n",
-                b"ASTER_PDF_DIAG_V1|valid|67|leave\n",
+                b"ASTER_PDF_DIAG_V2|valid|71|enter\n",
+                b"ASTER_PDF_DIAG_V2|valid|71|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|valid|68|enter\n",
-                b"ASTER_PDF_DIAG_V1|valid|68|leave\n",
+                b"ASTER_PDF_DIAG_V2|valid|72|enter\n",
+                b"ASTER_PDF_DIAG_V2|valid|72|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|valid|69|enter\n",
-                b"ASTER_PDF_DIAG_V1|valid|69|leave\n",
+                b"ASTER_PDF_DIAG_V2|valid|73|enter\n",
+                b"ASTER_PDF_DIAG_V2|valid|73|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|valid|70|enter\n",
-                b"ASTER_PDF_DIAG_V1|valid|70|leave\n",
+                b"ASTER_PDF_DIAG_V2|valid|74|enter\n",
+                b"ASTER_PDF_DIAG_V2|valid|74|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|valid|71|enter\n",
-                b"ASTER_PDF_DIAG_V1|valid|71|leave\n",
+                b"ASTER_PDF_DIAG_V2|valid|75|enter\n",
+                b"ASTER_PDF_DIAG_V2|valid|75|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|valid|72|enter\n",
-                b"ASTER_PDF_DIAG_V1|valid|72|leave\n",
+                b"ASTER_PDF_DIAG_V2|valid|76|enter\n",
+                b"ASTER_PDF_DIAG_V2|valid|76|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|valid|73|enter\n",
-                b"ASTER_PDF_DIAG_V1|valid|73|leave\n",
+                b"ASTER_PDF_DIAG_V2|valid|77|enter\n",
+                b"ASTER_PDF_DIAG_V2|valid|77|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|valid|74|enter\n",
-                b"ASTER_PDF_DIAG_V1|valid|74|leave\n",
+                b"ASTER_PDF_DIAG_V2|valid|78|enter\n",
+                b"ASTER_PDF_DIAG_V2|valid|78|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|valid|75|enter\n",
-                b"ASTER_PDF_DIAG_V1|valid|75|leave\n",
+                b"ASTER_PDF_DIAG_V2|valid|79|enter\n",
+                b"ASTER_PDF_DIAG_V2|valid|79|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|valid|76|enter\n",
-                b"ASTER_PDF_DIAG_V1|valid|76|leave\n",
+                b"ASTER_PDF_DIAG_V2|valid|80|enter\n",
+                b"ASTER_PDF_DIAG_V2|valid|80|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|valid|77|enter\n",
-                b"ASTER_PDF_DIAG_V1|valid|77|leave\n",
-            ],
-            [
-                b"ASTER_PDF_DIAG_V1|valid|78|enter\n",
-                b"ASTER_PDF_DIAG_V1|valid|78|leave\n",
-            ],
-            [
-                b"ASTER_PDF_DIAG_V1|valid|79|enter\n",
-                b"ASTER_PDF_DIAG_V1|valid|79|leave\n",
-            ],
-            [
-                b"ASTER_PDF_DIAG_V1|valid|80|enter\n",
-                b"ASTER_PDF_DIAG_V1|valid|80|leave\n",
-            ],
-            [
-                b"ASTER_PDF_DIAG_V1|valid|81|enter\n",
-                b"ASTER_PDF_DIAG_V1|valid|81|leave\n",
+                b"ASTER_PDF_DIAG_V2|valid|81|enter\n",
+                b"ASTER_PDF_DIAG_V2|valid|81|leave\n",
             ],
         ],
         [
             [
-                b"ASTER_PDF_DIAG_V1|limit|64|enter\n",
-                b"ASTER_PDF_DIAG_V1|limit|64|leave\n",
+                b"ASTER_PDF_DIAG_V2|limit|64|enter\n",
+                b"ASTER_PDF_DIAG_V2|limit|64|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|limit|65|enter\n",
-                b"ASTER_PDF_DIAG_V1|limit|65|leave\n",
+                b"ASTER_PDF_DIAG_V2|limit|65|enter\n",
+                b"ASTER_PDF_DIAG_V2|limit|65|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|limit|66|enter\n",
-                b"ASTER_PDF_DIAG_V1|limit|66|leave\n",
+                b"ASTER_PDF_DIAG_V2|limit|70|enter\n",
+                b"ASTER_PDF_DIAG_V2|limit|70|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|limit|67|enter\n",
-                b"ASTER_PDF_DIAG_V1|limit|67|leave\n",
+                b"ASTER_PDF_DIAG_V2|limit|71|enter\n",
+                b"ASTER_PDF_DIAG_V2|limit|71|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|limit|68|enter\n",
-                b"ASTER_PDF_DIAG_V1|limit|68|leave\n",
+                b"ASTER_PDF_DIAG_V2|limit|72|enter\n",
+                b"ASTER_PDF_DIAG_V2|limit|72|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|limit|69|enter\n",
-                b"ASTER_PDF_DIAG_V1|limit|69|leave\n",
+                b"ASTER_PDF_DIAG_V2|limit|73|enter\n",
+                b"ASTER_PDF_DIAG_V2|limit|73|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|limit|70|enter\n",
-                b"ASTER_PDF_DIAG_V1|limit|70|leave\n",
+                b"ASTER_PDF_DIAG_V2|limit|74|enter\n",
+                b"ASTER_PDF_DIAG_V2|limit|74|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|limit|71|enter\n",
-                b"ASTER_PDF_DIAG_V1|limit|71|leave\n",
+                b"ASTER_PDF_DIAG_V2|limit|75|enter\n",
+                b"ASTER_PDF_DIAG_V2|limit|75|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|limit|72|enter\n",
-                b"ASTER_PDF_DIAG_V1|limit|72|leave\n",
+                b"ASTER_PDF_DIAG_V2|limit|76|enter\n",
+                b"ASTER_PDF_DIAG_V2|limit|76|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|limit|73|enter\n",
-                b"ASTER_PDF_DIAG_V1|limit|73|leave\n",
+                b"ASTER_PDF_DIAG_V2|limit|77|enter\n",
+                b"ASTER_PDF_DIAG_V2|limit|77|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|limit|74|enter\n",
-                b"ASTER_PDF_DIAG_V1|limit|74|leave\n",
+                b"ASTER_PDF_DIAG_V2|limit|78|enter\n",
+                b"ASTER_PDF_DIAG_V2|limit|78|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|limit|75|enter\n",
-                b"ASTER_PDF_DIAG_V1|limit|75|leave\n",
+                b"ASTER_PDF_DIAG_V2|limit|79|enter\n",
+                b"ASTER_PDF_DIAG_V2|limit|79|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|limit|76|enter\n",
-                b"ASTER_PDF_DIAG_V1|limit|76|leave\n",
+                b"ASTER_PDF_DIAG_V2|limit|80|enter\n",
+                b"ASTER_PDF_DIAG_V2|limit|80|leave\n",
             ],
             [
-                b"ASTER_PDF_DIAG_V1|limit|77|enter\n",
-                b"ASTER_PDF_DIAG_V1|limit|77|leave\n",
-            ],
-            [
-                b"ASTER_PDF_DIAG_V1|limit|78|enter\n",
-                b"ASTER_PDF_DIAG_V1|limit|78|leave\n",
-            ],
-            [
-                b"ASTER_PDF_DIAG_V1|limit|79|enter\n",
-                b"ASTER_PDF_DIAG_V1|limit|79|leave\n",
-            ],
-            [
-                b"ASTER_PDF_DIAG_V1|limit|80|enter\n",
-                b"ASTER_PDF_DIAG_V1|limit|80|leave\n",
-            ],
-            [
-                b"ASTER_PDF_DIAG_V1|limit|81|enter\n",
-                b"ASTER_PDF_DIAG_V1|limit|81|leave\n",
+                b"ASTER_PDF_DIAG_V2|limit|81|enter\n",
+                b"ASTER_PDF_DIAG_V2|limit|81|leave\n",
             ],
         ],
     ];
@@ -891,34 +845,38 @@ mod pdf_test_diagnostic {
                         Edge::Enter => 0,
                         Edge::Leave => 1,
                     };
-                    OPERATIONS[phase_index][stage as usize - 64][edge_index]
+                    let stage_index = PdfFailureStage::ALL
+                        .iter()
+                        .position(|candidate| *candidate == stage)
+                        .expect("closed PDF diagnostic stage");
+                    OPERATIONS[phase_index][stage_index][edge_index]
                 }
                 Marker::Case(case) => match case {
-                    Case::ValidBegin => b"ASTER_PDF_DIAG_V1|valid_begin\n",
-                    Case::ValidEnd => b"ASTER_PDF_DIAG_V1|valid_end\n",
-                    Case::AssertionsDone => b"ASTER_PDF_DIAG_V1|assertions_done\n",
-                    Case::LimitBegin => b"ASTER_PDF_DIAG_V1|limit_begin\n",
-                    Case::LimitEnd => b"ASTER_PDF_DIAG_V1|limit_end\n",
-                    Case::Complete => b"ASTER_PDF_DIAG_V1|complete\n",
+                    Case::ValidBegin => b"ASTER_PDF_DIAG_V2|valid_begin\n",
+                    Case::ValidEnd => b"ASTER_PDF_DIAG_V2|valid_end\n",
+                    Case::AssertionsDone => b"ASTER_PDF_DIAG_V2|assertions_done\n",
+                    Case::LimitBegin => b"ASTER_PDF_DIAG_V2|limit_begin\n",
+                    Case::LimitEnd => b"ASTER_PDF_DIAG_V2|limit_end\n",
+                    Case::Complete => b"ASTER_PDF_DIAG_V2|complete\n",
                 },
                 Marker::Teardown(teardown) => match (phase, teardown) {
                     (Phase::Valid, Teardown::BodyComplete) => {
-                        b"ASTER_PDF_DIAG_V1|valid|body_complete\n"
+                        b"ASTER_PDF_DIAG_V2|valid|body_complete\n"
                     }
                     (Phase::Valid, Teardown::UninitEnter) => {
-                        b"ASTER_PDF_DIAG_V1|valid|uninit_enter\n"
+                        b"ASTER_PDF_DIAG_V2|valid|uninit_enter\n"
                     }
                     (Phase::Valid, Teardown::UninitLeave) => {
-                        b"ASTER_PDF_DIAG_V1|valid|uninit_leave\n"
+                        b"ASTER_PDF_DIAG_V2|valid|uninit_leave\n"
                     }
                     (Phase::Limit, Teardown::BodyComplete) => {
-                        b"ASTER_PDF_DIAG_V1|limit|body_complete\n"
+                        b"ASTER_PDF_DIAG_V2|limit|body_complete\n"
                     }
                     (Phase::Limit, Teardown::UninitEnter) => {
-                        b"ASTER_PDF_DIAG_V1|limit|uninit_enter\n"
+                        b"ASTER_PDF_DIAG_V2|limit|uninit_enter\n"
                     }
                     (Phase::Limit, Teardown::UninitLeave) => {
-                        b"ASTER_PDF_DIAG_V1|limit|uninit_leave\n"
+                        b"ASTER_PDF_DIAG_V2|limit|uninit_leave\n"
                     }
                 },
             };
@@ -928,6 +886,29 @@ mod pdf_test_diagnostic {
             let _ = stderr.write_all(bytes);
             let _ = stderr.flush();
         });
+    }
+
+    // A one-shot rendezvous private to the synthetic renderer thread. No
+    // scheduling, waiting or environment checks are compiled into the worker.
+    pub(super) struct InputRendezvous {
+        pub(super) ready: std::sync::mpsc::Sender<()>,
+        pub(super) start: std::sync::mpsc::Receiver<()>,
+    }
+
+    std::thread_local! {
+        pub(super) static INPUT_RENDEZVOUS: Cell<Option<InputRendezvous>> =
+            const { Cell::new(None) };
+    }
+
+    pub(super) fn rendezvous_before_input() {
+        if let Some(sync) = INPUT_RENDEZVOUS.take() {
+            sync.ready
+                .send(())
+                .expect("PDF fixture dropped before readiness");
+            sync.start
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("PDF fixture did not release the renderer");
+        }
     }
 
     pub(super) fn operation(stage: PdfFailureStage, edge: Edge) {
@@ -993,7 +974,10 @@ fn render_pdf(bytes: &[u8]) -> Result<Vec<ProcessedPage>, ProcessingError> {
         pdf_test_diagnostic::Edge::Enter,
     );
     // P9 TEST-ONLY END
-    let stream = new_memory_stream().map_err(fail(PdfFailureStage::CreateInputStream))?;
+    #[cfg(test)]
+    pdf_test_diagnostic::rendezvous_before_input();
+    let stream =
+        new_memory_stream(Some(bytes)).map_err(fail(PdfFailureStage::CreateInputStream))?;
     // P9 TEST-ONLY BEGIN
     #[cfg(all(test, windows))]
     pdf_test_diagnostic::operation(
@@ -1003,82 +987,16 @@ fn render_pdf(bytes: &[u8]) -> Result<Vec<ProcessedPage>, ProcessingError> {
     // P9 TEST-ONLY END
     // P9 TEST-ONLY BEGIN
     #[cfg(all(test, windows))]
-    pdf_test_diagnostic::operation(
-        PdfFailureStage::CreateInputWriter,
-        pdf_test_diagnostic::Edge::Enter,
-    );
-    // P9 TEST-ONLY END
-    let writer = scoped_pdf_factories::data_writer(&stream)
-        .map_err(fail(PdfFailureStage::CreateInputWriter))?;
-    // P9 TEST-ONLY BEGIN
-    #[cfg(all(test, windows))]
-    pdf_test_diagnostic::operation(
-        PdfFailureStage::CreateInputWriter,
-        pdf_test_diagnostic::Edge::Leave,
-    );
-    // P9 TEST-ONLY END
-    // P9 TEST-ONLY BEGIN
-    #[cfg(all(test, windows))]
-    pdf_test_diagnostic::operation(
-        PdfFailureStage::WriteInput,
-        pdf_test_diagnostic::Edge::Enter,
-    );
-    // P9 TEST-ONLY END
-    writer
-        .WriteBytes(bytes)
-        .map_err(fail(PdfFailureStage::WriteInput))?;
-    // P9 TEST-ONLY BEGIN
-    #[cfg(all(test, windows))]
-    pdf_test_diagnostic::operation(
-        PdfFailureStage::WriteInput,
-        pdf_test_diagnostic::Edge::Leave,
-    );
-    // P9 TEST-ONLY END
-    // P9 TEST-ONLY BEGIN
-    #[cfg(all(test, windows))]
-    pdf_test_diagnostic::operation(
-        PdfFailureStage::StoreInput,
-        pdf_test_diagnostic::Edge::Enter,
-    );
-    // P9 TEST-ONLY END
-    if writer
-        .StoreAsync()
-        .map_err(fail(PdfFailureStage::StoreInput))?
-        .join()
-        .map_err(fail(PdfFailureStage::StoreInput))? as usize
-        != bytes.len()
-    {
-        return Err(ProcessingError::Invalid);
-    }
-    // P9 TEST-ONLY BEGIN
-    #[cfg(all(test, windows))]
-    pdf_test_diagnostic::operation(
-        PdfFailureStage::StoreInput,
-        pdf_test_diagnostic::Edge::Leave,
-    );
-    // P9 TEST-ONLY END
-    // P9 TEST-ONLY BEGIN
-    #[cfg(all(test, windows))]
-    pdf_test_diagnostic::operation(
-        PdfFailureStage::DetachInput,
-        pdf_test_diagnostic::Edge::Enter,
-    );
-    // P9 TEST-ONLY END
-    writer
-        .DetachStream()
-        .map_err(fail(PdfFailureStage::DetachInput))?;
-    // P9 TEST-ONLY BEGIN
-    #[cfg(all(test, windows))]
-    pdf_test_diagnostic::operation(
-        PdfFailureStage::DetachInput,
-        pdf_test_diagnostic::Edge::Leave,
-    );
-    // P9 TEST-ONLY END
-    // P9 TEST-ONLY BEGIN
-    #[cfg(all(test, windows))]
     pdf_test_diagnostic::operation(PdfFailureStage::SeekInput, pdf_test_diagnostic::Edge::Enter);
     // P9 TEST-ONLY END
     stream.Seek(0).map_err(fail(PdfFailureStage::SeekInput))?;
+    if stream
+        .Position()
+        .map_err(fail(PdfFailureStage::SeekInput))?
+        != 0
+    {
+        return Err(ProcessingError::Invalid);
+    }
     // P9 TEST-ONLY BEGIN
     #[cfg(all(test, windows))]
     pdf_test_diagnostic::operation(PdfFailureStage::SeekInput, pdf_test_diagnostic::Edge::Leave);
@@ -1228,7 +1146,7 @@ fn render_pdf(bytes: &[u8]) -> Result<Vec<ProcessedPage>, ProcessingError> {
             pdf_test_diagnostic::Edge::Enter,
         );
         // P9 TEST-ONLY END
-        let output = new_memory_stream().map_err(fail(PdfFailureStage::CreateOutputStream))?;
+        let output = new_memory_stream(None).map_err(fail(PdfFailureStage::CreateOutputStream))?;
         // P9 TEST-ONLY BEGIN
         #[cfg(all(test, windows))]
         pdf_test_diagnostic::operation(
@@ -1375,7 +1293,7 @@ mod tests {
             assert!(reason.starts_with("pdf-"));
             assert!(reason.chars().all(|c| c.is_ascii_lowercase() || c == '-'));
         }
-        for code in [0, 1, 3, 63, 82, 255, u32::MAX] {
+        for code in [0, 1, 3, 63, 66, 67, 68, 69, 82, 255, u32::MAX] {
             assert_eq!(PdfFailureStage::from_worker_exit(code), None);
         }
     }
@@ -1832,6 +1750,16 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn prefilled_memory_stream_rejects_empty_and_oversize_before_native_call() {
+        let oversized = vec![0; MAX_SOURCE_BYTES + 1];
+        for bytes in [&[][..], oversized.as_slice()] {
+            let error = new_memory_backing_stream(Some(bytes)).unwrap_err();
+            assert_eq!(error.code(), windows::Win32::Foundation::E_INVALIDARG);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn documented_memory_stream_round_trip_clone_and_lifetime() {
         use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED};
 
@@ -1846,7 +1774,7 @@ mod tests {
         let _apartment = Apartment;
 
         // Measure the actual fixed synthetic backing; P7 did not record Stat.
-        let backing = new_memory_backing_stream().unwrap();
+        let backing = new_memory_backing_stream(None).unwrap();
         let mut stat = windows::Win32::System::Com::STATSTG::default();
         unsafe { backing.Stat(&mut stat, windows::Win32::System::Com::STATFLAG_NONAME) }.unwrap();
         assert!(stat.pwcsName.is_null());
@@ -1857,26 +1785,19 @@ mod tests {
         assert_eq!(stat.cbSize, 0);
         drop(backing);
 
-        let stream = new_memory_stream().unwrap();
-        let independent = new_memory_stream().unwrap();
-        for fresh in [&stream, &independent] {
-            assert_eq!(fresh.Size().unwrap(), 0);
-            assert_eq!(fresh.Position().unwrap(), 0);
-            assert!(fresh.CanRead().unwrap());
-            assert!(fresh.CanWrite().unwrap());
-        }
-
-        let expected = b"synthetic-memory-stream";
-        let writer = scoped_pdf_factories::data_writer(&stream).unwrap();
-        writer.WriteBytes(expected).unwrap();
-        assert_eq!(
-            writer.StoreAsync().unwrap().join().unwrap() as usize,
-            expected.len()
-        );
-        writer.DetachStream().unwrap();
-        assert_eq!(stream.Size().unwrap() as usize, expected.len());
+        let expected = *b"synthetic\0memory-stream";
+        let mut supplied = expected;
+        let stream = new_memory_stream(Some(&supplied)).unwrap();
+        supplied.fill(0xA5);
+        assert_ne!(supplied, expected);
+        let independent = new_memory_stream(None).unwrap();
         assert_eq!(independent.Size().unwrap(), 0);
+        assert_eq!(independent.Position().unwrap(), 0);
+        assert!(independent.CanRead().unwrap());
+        assert!(independent.CanWrite().unwrap());
+        assert_eq!(stream.Size().unwrap() as usize, expected.len());
         stream.Seek(0).unwrap();
+        assert_eq!(stream.Position().unwrap(), 0);
 
         let cloned = stream.CloneStream().unwrap();
         assert_eq!(cloned.Position().unwrap(), 0);
@@ -1884,7 +1805,6 @@ mod tests {
         assert_eq!(cloned.Position().unwrap(), 1);
         assert_eq!(stream.Position().unwrap(), 0);
         cloned.Seek(0).unwrap();
-        drop(writer);
         drop(stream);
 
         // The clone and adapter must retain the backing allocation themselves.
@@ -1918,21 +1838,47 @@ mod tests {
             }
         }
 
-        // Exactly two non-overlapping scopes on this ordinary test thread. Only
-        // copyable GUID evidence crosses scopes; no COM factory/object does.
+        // The default fixture keeps the original two-scope teardown. The
+        // separate fresh-process control retains only a balanced outer WinRT
+        // initialization, not any factory or stream, across both scopes.
+        let _outer_apartment = if std::env::var_os("ASTER_PDF_QA_HOLD_MTA").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+        {
+            unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.expect("outer MTA control");
+            Some(Apartment)
+        } else {
+            None
+        };
+
+        // Only copyable GUID evidence crosses the two non-overlapping inner
+        // scopes on this thread; another test may still share the process MTA.
         let mut encoder_ids = [GUID::zeroed(); 2];
-        for encoder_id in &mut encoder_ids {
-            unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.unwrap();
+        for (iteration, encoder_id) in encoder_ids.iter_mut().enumerate() {
+            let require = |stage, error: windows::core::Error| -> ! {
+                panic!(
+                    "PDF factory lifecycle: scope={}, stage={stage}, HRESULT=0x{:08X}",
+                    iteration + 1,
+                    error.code().0 as u32,
+                )
+            };
+            unsafe { RoInitialize(RO_INIT_MULTITHREADED) }
+                .unwrap_or_else(|error| require("runtime-initialization", error));
             let _apartment = Apartment;
-            let stream = new_memory_stream().unwrap();
             let expected = b"synthetic-scoped-factory";
-            let writer = scoped_pdf_factories::data_writer(&stream).unwrap();
-            writer.WriteBytes(expected).unwrap();
-            assert_eq!(
-                writer.StoreAsync().unwrap().join().unwrap() as usize,
-                expected.len()
-            );
-            writer.DetachStream().unwrap();
+            let create_input = || {
+                new_memory_stream(Some(expected))
+                    .unwrap_or_else(|error| require("prefilled-input-stream", error))
+            };
+            // Keep the same control matrix, synchronizing just before the
+            // replacement input path; no native object crosses threads.
+            let paired = iteration == 1
+                && std::env::var_os("ASTER_PDF_QA_OVERLAP").as_deref()
+                    == Some(std::ffi::OsStr::new("1"));
+            let stream = if paired {
+                create_input_while_rendering(create_input)
+            } else {
+                create_input()
+            };
             assert_eq!(stream.Size().unwrap() as usize, expected.len());
             stream.Seek(0).unwrap();
             let input = stream.GetInputStreamAt(0).unwrap();
@@ -1968,12 +1914,41 @@ mod tests {
             drop(options);
             drop(reader);
             drop(input);
-            drop(writer);
             drop(stream);
         }
         assert_eq!(encoder_ids[0], encoder_ids[1]);
     }
     // P10 TWO-APARTMENT TEST END
+
+    #[cfg(windows)]
+    fn create_input_while_rendering(
+        create_input: impl FnOnce() -> windows::Storage::Streams::IRandomAccessStream,
+    ) -> windows::Storage::Streams::IRandomAccessStream {
+        use std::sync::mpsc::channel;
+        use std::time::Duration;
+
+        std::thread::scope(|scope| {
+            let (ready, wait_for_ready) = channel();
+            let (start_renderer, start) = channel();
+            let renderer = scope.spawn(move || {
+                pdf_test_diagnostic::INPUT_RENDEZVOUS
+                    .set(Some(pdf_test_diagnostic::InputRendezvous { ready, start }));
+                let pages = render_pdf(&synthetic_pdf(2)).expect("paired synthetic PDF render");
+                assert_eq!(pages.len(), 2);
+                let centre = (75 * 150 + 75) * 4;
+                assert_eq!(&pages[0].rgba[centre..centre + 4], &[255, 0, 0, 255]);
+                assert_eq!(&pages[1].rgba[centre..centre + 4], &[0, 0, 255, 255]);
+            });
+            wait_for_ready
+                .recv_timeout(Duration::from_secs(10))
+                .expect("paired renderer did not reach input stream creation");
+            start_renderer.send(()).expect("paired renderer stopped");
+            let stream = create_input();
+            renderer.join().expect("paired renderer failed");
+            println!("PDF lifecycle overlap: second input rendezvous completed");
+            stream
+        })
+    }
 
     #[cfg(windows)]
     fn synthetic_pdf(page_count: usize) -> Vec<u8> {

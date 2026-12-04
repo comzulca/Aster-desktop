@@ -1,10 +1,12 @@
 //! Independently encrypted processed-only media. Never original PDF/image bytes.
 use crate::attachment_processing::{InputKind, ProcessedContent, ProcessedPage};
 use crate::attachments::{
-    sha256, valid_id, valid_owner_id, validate_metadata, AdmittedAttachment, AttachmentKind,
-    AttachmentMetadata, MAX_BATCH_PROCESSED, MAX_FILES, MAX_PDF_PAGES, MAX_PROCESSED,
+    sha256, valid_id, valid_owner_id, validate_metadata, AttachmentKind, AttachmentMetadata,
+    MAX_BATCH_PROCESSED, MAX_FILES, MAX_PDF_PAGES, MAX_PROCESSED,
 };
-use crate::private_store::{new_id, Domain, PrivateStore, StoreError};
+use crate::private_store::{Domain, PrivateStore, StoreError};
+#[cfg(test)]
+use crate::{attachments::AdmittedAttachment, private_store::new_id};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -327,6 +329,7 @@ impl ProcessedHistory {
     }
     /// Append originals-free immutable records first. Call History::begin only
     /// after the complete batch succeeds; failures may leave unexposed orphans.
+    #[cfg(test)]
     pub(crate) fn append_batch(
         &mut self,
         conversation_id: &str,

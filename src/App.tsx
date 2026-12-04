@@ -6,14 +6,15 @@ import { ReleaseCheckStatus } from './ReleaseCheckStatus';
 import { UsageStatus } from './UsageStatus';
 import { formatGbp, parseGbp, monthlyCapPence, percentBasisPoints, DEFAULT_FIRST_REMAINING_BPS, DEFAULT_SECOND_REMAINING_BPS, DEFAULT_UK_VAT_BPS, MAX_CONVERSATION_BYTES, MAX_MESSAGE_BYTES, MODEL_LABEL, REASONING_EFFORTS, utf8Bytes, validAttachmentSummaries, validConversation, validDeleteReceipt, validMessage, validStatus, validStreamEvent, validSummaries } from './policy';
 import { DEFAULT_MODEL, type AppStatus, type AttachmentSummary, type Bridge, type BudgetIntent, type MonthlyBudgetIntent, type Conversation, type ConversationEntry, type ConversationSummary, type DataClass, type GenerationBinding, type GenerationFinished, type ReasoningEffort, type RendererTracePhase, type WindowAction } from './types';
-import wordmark from './assets/aster-wordmark.png';
-import readyArtwork from './assets/aster-ready.png';
+import wordmark from './assets/aster-wordmark-v0255.webp';
+import orbitWallpaper from './assets/aster-orbit-v0255.webp';
 import { DraftMemory, editSelection, findMatches, helpTitles, menuGroups, shortcutAction, type HelpPage, type LocalAction, type MenuName } from './local-ui';
 import packageInfo from '../package.json';
 import { Personalization } from './Personalization';
 import { Customization } from './Customization';
 import { RenderingDiagnostics } from './RenderingDiagnostics';
 import { SpeechControl, capturePending, speechStatus, type SpeechPhase } from './SpeechControl';
+import { ScheduleTasks, useScheduleTasks } from './ScheduleTasks';
 
 type DisplayEntry = Omit<ConversationEntry, 'state'> & { state: ConversationEntry['state'] | 'streaming' };
 type HistoryReadRetry = { id: string; removal: 'confirmed' | 'unverified' };
@@ -22,8 +23,9 @@ const removalRetainedRecords = 'Encrypted recovery records remain; spending and 
 const uuid = () => crypto.randomUUID();
 const availabilityText: Record<AppStatus['availability'], string> = {
   version_expired: 'This version can no longer send messages. Install the current stable Windows version from Aster Desktop’s GitHub Releases.',
-  needs_terms: 'Review Contributor terms in Settings before sending.',
-  needs_credential: 'Set up Meta in Settings before sending.',
+  qualification_required: 'Live GPT-6 Luna access is disabled in this engineering build.',
+  needs_terms: 'Review OpenAI data use in Settings before sending.',
+  needs_credential: 'Set up OpenAI in Settings before sending.',
   needs_budget: 'Configure the spending policy in Settings before sending.',
   budget_limit_reached: 'The monthly spending limit has been reached. Provider calls resume no earlier than the next London calendar month.',
   attention_required: 'Attention required. Check Settings; sending is unavailable.',
@@ -32,18 +34,18 @@ const availabilityText: Record<AppStatus['availability'], string> = {
   unsupported: 'The native Windows host is unavailable.',
 };
 const credentialText: Record<AppStatus['credentialValidation'], string> = {
-  missing: 'Configure and validate a Meta API key in Settings before starting a conversation.',
-  unverified: 'Validate the configured Meta API key in Settings before starting a conversation.',
+  missing: 'Configure and validate a OpenAI API key in Settings before starting a conversation.',
+  unverified: 'Validate the configured OpenAI API key in Settings before starting a conversation.',
   valid: 'Authentication verified for the configured key; billing and capacity are separate.',
-  invalid: 'Meta did not accept this key. Replace it in Settings before starting a conversation.',
+  invalid: 'OpenAI did not accept this key. Replace it in Settings before starting a conversation.',
   unavailable: 'Key validation is unavailable. Review Settings; no key has been labelled invalid.',
 };
 const errorText: Record<string, string> = {
   invalid_input: 'The request is invalid. Check the message and its classification.',
-  prohibited_content: 'This content cannot be sent under the Contributor policy.',
-  data_denied: 'This content cannot be sent under the Contributor policy.',
+  prohibited_content: 'This content cannot be sent under the provider policy.',
+  data_denied: 'This content cannot be sent under the provider policy.',
   admission_denied: 'The content was not admitted. Nothing was retried.',
-  terms_required: 'Review the current Contributor terms in Settings.',
+  terms_required: 'Review the current OpenAI data use in Settings.',
   account_ineligible: 'Account eligibility has not been confirmed.',
   budget_unconfigured: 'Configure the spending policy in Settings.',
   budget_expiry_not_future: 'Choose a future expiry in the provider billing profile and review it again.',
@@ -61,16 +63,16 @@ const errorText: Record<string, string> = {
   history_limit: 'The saved-history capacity has been reached. No conversation was discarded.',
   session_limit: 'This process has reached its request limit. Saved history and spending are retained.',
   context_limit: 'This conversation has reached its context limit. Start a new conversation.',
-  credential_missing: 'Set up the Meta credential through the native Windows dialogue.',
-  credential_unverified: 'Validate the configured Meta API key in Settings before continuing.',
-  credential_invalid: 'Meta did not accept this key. Replace it through the native Windows dialogue.',
+  credential_missing: 'Set up the OpenAI credential through the native Windows dialogue.',
+  credential_unverified: 'Validate the configured OpenAI API key in Settings before continuing.',
+  credential_invalid: 'OpenAI did not accept this key. Replace it through the native Windows dialogue.',
   review_denied: 'The native disclosure review was declined. Nothing was sent.',
   cancelled: 'The request was stopped. Any unresolved charge remains reserved.',
   refused: 'The response was refused and will not be reused as context.',
   truncated: 'The response is incomplete and will not be reused as context.',
-  http_401: 'Meta did not accept the credential. Check the native configuration.',
-  http_403: 'Meta denied access to this account or model.',
-  http_429: 'Meta rate-limited this request. It was not retried.',
+  http_401: 'OpenAI did not accept the credential. Check the native configuration.',
+  http_403: 'OpenAI denied access to this account or model.',
+  http_429: 'OpenAI rate-limited this request. It was not retried.',
   host_unavailable: 'Open the native Windows app to use this feature.',
   incompatible_host: 'The app and native host versions are incompatible. Use matching components; sending is disabled.',
   unsupported_platform: 'This feature requires the native Windows app. Sending is unavailable on this platform.',
@@ -78,14 +80,17 @@ const errorText: Record<string, string> = {
   caller_denied: 'The native host refused this caller. No privilege or permission was granted.',
   state_unavailable: 'The native request state is unavailable. Sending is blocked; saved records are not reset.',
   clock_unavailable: 'The host cannot validate the current time. Check the Windows date and time; financial records will not be reset.',
-  model_denied: 'This model is not supported. Only Muse Spark 1.3 Contributor is admitted.',
+  luna_qualification_required: 'Live GPT-6 Luna access is disabled in this engineering build.',
+  legacy_conversation_read_only: 'This older Meta conversation is local-only. Open a new conversation for GPT-6 Luna.',
+  generation_unavailable: 'Model-assisted package generation is disabled in this build.',
+  model_denied: 'This model is not supported. Only GPT-6 Luna is admitted.',
   reasoning_denied: 'Choose Minimal, Low, Medium, High or Extra high reasoning. Other levels are not admitted.',
   request_replayed: 'This request identifier has already been used. Aster will not replay it.',
-  contributor_terms_required: 'Review the current Contributor terms and account eligibility in Settings before sending.',
+  contributor_terms_required: 'Review the current OpenAI data use and account eligibility in Settings before sending.',
   aster_version_expired: availabilityText.version_expired,
-  contributor_policy_expired: 'The Windows date is outside the supported Contributor policy window. Check the local clock.',
+  contributor_policy_expired: 'The Windows date is outside the supported provider policy window. Check the local clock.',
   data_class_denied: 'Classify the complete message and attachments as synthetic or eligible public content. Other classifications are not admitted.',
-  data_admission_denied: 'The message or prior conversation failed Contributor data admission. Remove prohibited content or start a new eligible conversation; confirmation cannot override this denial.',
+  data_admission_denied: 'The message or prior conversation failed provider data admission. Remove prohibited content or start a new eligible conversation; confirmation cannot override this denial.',
   budget_attention_required: 'The spending policy needs attention. Check Settings for expiry, pending charges, capacity or reconciliation; no financial record was reset.',
   disclosure_denied: 'The native disclosure review was declined. Nothing was sent.',
   native_dialog_busy: 'Another native review is open. Finish or close it before starting this action.',
@@ -93,7 +98,7 @@ const errorText: Record<string, string> = {
   native_review_unavailable: 'The complete request could not be displayed in the trusted native review. It was not approved.',
   native_review_expired: 'The native review expired. The old approval cannot be reused.',
   credential_unavailable: 'The native Windows credential dialogue is unavailable. No key is accepted in this interface.',
-  credential_rejected: 'The Meta credential format was not accepted. Check it only in the native Windows dialogue; do not paste it here.',
+  credential_rejected: 'The OpenAI credential format was not accepted. Check it only in the native Windows dialogue; do not paste it here.',
   credential_error: 'Windows could not validate the credential operation. Check the native dialogue; no key is exposed here.',
   credential_validation_required: 'Validate the current Windows credential before starting a conversation.',
   credential_validation_stale: 'The Windows credential changed during validation. Validate the current key.',
@@ -109,14 +114,14 @@ const errorText: Record<string, string> = {
   private_store_io: 'The protected local record could not be verified on disk. Check available storage; uncertain spending remains reserved.',
   history_attention_required: 'The final conversation record could not be verified. Saved history needs review before continuing; spending is handled independently.',
   invalid_request: 'The request does not match the fixed provider contract. Check message size and supported settings; nothing was retried.',
-  provider_contract_mismatch: 'Meta returned an unexpected response format. The response may be incomplete; nothing was retried and spending may require reconciliation.',
-  provider_usage_invalid: 'Meta usage could not be validated. Check the pending charge in Settings; no zero-cost result is assumed.',
-  meta_authentication_failed: 'Meta did not accept the credential. Check the key through the native Windows settings; no retry occurred.',
-  meta_billing_unavailable: 'Meta billing is unavailable for this account. Check the account separately; any pending charge remains reserved.',
-  meta_access_denied: 'Meta denied access. Check the account, territory and direct-API eligibility; no alternative model was selected.',
-  meta_model_unavailable: 'Meta did not make Muse Spark 1.3 Contributor available to this account. No fallback or retry occurred.',
-  meta_rate_limited: 'Meta rate-limited the request. No automatic retry occurred; check any pending charge in Settings.',
-  meta_unavailable: 'Meta is temporarily unavailable. No automatic retry occurred; uncertain spending remains reserved.',
+  provider_contract_mismatch: 'OpenAI returned an unexpected response format. The response may be incomplete; nothing was retried and spending may require reconciliation.',
+  provider_usage_invalid: 'OpenAI usage could not be validated. Check the pending charge in Settings; no zero-cost result is assumed.',
+  meta_authentication_failed: 'OpenAI did not accept the credential. Check the key through the native Windows settings; no retry occurred.',
+  meta_billing_unavailable: 'OpenAI billing is unavailable for this account. Check the account separately; any pending charge remains reserved.',
+  meta_access_denied: 'OpenAI denied access. Check the account, territory and direct-API eligibility; no alternative model was selected.',
+  meta_model_unavailable: 'OpenAI did not make GPT-6 Luna available to this account. No fallback or retry occurred.',
+  meta_rate_limited: 'OpenAI rate-limited the request. No automatic retry occurred; check any pending charge in Settings.',
+  meta_unavailable: 'OpenAI is temporarily unavailable. No automatic retry occurred; uncertain spending remains reserved.',
   network_error: 'The network request failed. The response may be incomplete; check pending spending before trying again.',
   request_timeout: 'The request timed out. It was not retried; any uncertain charge remains reserved.',
   response_limit: 'The response exceeded a configured limit. It may be incomplete and is not reused as context; check any pending charge.',
@@ -281,7 +286,8 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
   const [search, setSearch] = useState('');
   const [menu, setMenu] = useState<MenuName | null>(null);
   const [dialog, setDialog] = useState<'settings' | 'help' | 'quit' | null>(null);
-  const [settingsTab, setSettingsTab] = useState<'usage' | 'personalization' | 'local' | 'customize' | 'about'>('usage');
+  const [settingsTab, setSettingsTab] = useState<'notifications' | 'usage' | 'personalization' | 'local' | 'customize' | 'about'>('usage');
+  const schedule = useScheduleTasks(bridge, hostState === 'ready');
   const [workspace, setWorkspace] = useState<'chat' | 'customize'>('chat');
   const workspaceRef = useRef<'chat' | 'customize'>('chat');
   const [customizationBlocked, setCustomizationBlocked] = useState(false);
@@ -943,6 +949,20 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
   function closeDialog() {
     setDialog(null);
   }
+  function prepareScheduledDraft(text: string) {
+    if (workspaceRef.current !== 'chat' || dialogStateRef.current !== 'settings' || settingsTab !== 'notifications' ||
+        isLocked() || dictating.current || profileNavigationBlockedRef.current ||
+        draftValue.current.length > 0 || attachmentState.current.items.length > 0) return;
+    if (!validMessage(text) || !drafts.current.write(draftKey(), text)) {
+      setNotice('Aster could not prepare a chat draft for this task.');
+      return;
+    }
+    displayDraft(text);
+    dialogStateRef.current = null;
+    setDialog(null);
+    setNotice('Review and classify the scheduled task draft before sending.');
+    requestAnimationFrame(() => draftRef.current?.focus());
+  }
   function dialogKeys(event: KeyboardEvent<HTMLElement>) {
     if (event.key === 'Escape') { event.preventDefault(); closeDialog(); }
     if (event.key !== 'Tab') return;
@@ -967,7 +987,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
     next.focus(); next.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
   function captureEdit(element: EventTarget | null) {
-    if (element instanceof HTMLElement && (element.closest('.personalization-page') || element.closest('.obsidian-page'))) {
+    if (element instanceof HTMLElement && (element.closest('.personalization-page') || element.closest('.obsidian-page') || element.closest('.schedule-tasks'))) {
       // Profile and vault editing belong exclusively to their local components. Never
       // read their values into global draft/edit-history/clipboard buffers.
       editTarget.current = null; copiedSelection.current = ''; return;
@@ -981,7 +1001,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
     const selection = window.getSelection();
     const anchor = selection?.anchorNode;
     const anchorElement = anchor instanceof Element ? anchor : anchor?.parentElement;
-    if (anchorElement?.closest('.personalization-page') || anchorElement?.closest('.obsidian-page')) {
+    if (anchorElement?.closest('.personalization-page') || anchorElement?.closest('.obsidian-page') || anchorElement?.closest('.schedule-tasks')) {
       editTarget.current = null; copiedSelection.current = ''; return;
     }
     const text = selection?.toString() ?? '';
@@ -1175,7 +1195,9 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
   const filteredSummaries = summaries.filter(item => item.title.toLocaleLowerCase('en-GB').includes(search.toLocaleLowerCase('en-GB')));
   const bytes = utf8Bytes(draft);
   const availability = hostState === 'checking' ? 'Checking the native host…' : hostState === 'unavailable' ? 'Native host unavailable or incompatible.' : status ? availabilityText[status.availability] : 'Unavailable';
-  const credentialGuidance = status?.credentialAvailable === false
+  const credentialGuidance = status?.availability === 'qualification_required'
+    ? 'Live GPT-6 Luna access is disabled in this engineering build. No API key is required.'
+    : status?.credentialAvailable === false
     ? 'Aster could not read Windows Credential Manager. Check access under your Windows account, then return to Aster to refresh.'
     : status ? credentialText[status.credentialValidation] : 'The native credential status is unavailable.';
   const compactCredentialPrompt = hostState === 'ready' && status?.availability === 'needs_credential' &&
@@ -1193,7 +1215,11 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
   const matchCount = find ? entries.reduce((sum, entry) => sum + findMatches(entry.content, find).count, 0) : 0;
   const navigationVisible = workspace === 'chat' && sidebarVisible && (!compact || sidebarOpen);
   const canImport = workspace === 'chat' && !locked && !dialog && Boolean(status?.credentialValidation === 'valid' && status.historyAvailable && status.capabilities.attachmentImport && bridge.selectAttachments && bridge.removeAttachment);
+  const unreadTasks = schedule.snapshot?.tasks.filter(task => task.unreadAt !== null).length ?? 0;
+  const canPrepareTask = workspace === 'chat' && !locked && !speechActive && !profileNavigationBlocked &&
+    draft.length === 0 && attachments.length === 0;
   return <><div ref={shellRef} className={`app-shell ${sidebarVisible ? '' : 'sidebar-hidden'}`} style={{ zoom: zoom / 100, width: '100%', height: '100%', '--interface-scale': zoom / 100 } as CSSProperties} onFocusCapture={event => captureEdit(event.target)} onSelectCapture={event => captureEdit(event.target)} onChangeCapture={event => captureEdit(event.target)}>
+    <img className="orbit-wallpaper" src={orbitWallpaper} alt="" aria-hidden="true" hidden={workspace !== 'chat'}/>
     <a href={workspace === 'chat' ? '#main' : '#customize-main'} className="skip-link">Skip to content</a>
     <header className="titlebar captionbar" aria-label="Window title bar">
       <button className="mobile-menu icon-button" aria-label="Open navigation" hidden={workspace !== 'chat'} disabled={locked} onClick={() => { if (workspaceRef.current === 'chat') { setSidebarVisible(true); setSidebarOpen(true); } }}><Icon name="menu"/></button>
@@ -1227,30 +1253,34 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
           </>;
         }}
       </Projects>
-      <footer className="sidebar-footer"><p>{status?.historyAvailable ? 'History is saved on this Windows account.' : 'Saved history is currently unavailable.'}<br/>Responses are generated by Meta.</p><button ref={settingsButton} className="settings-button" onClick={event => openDialog('settings', event.currentTarget)}><Icon name="settings"/><span>Settings</span></button></footer>
+      <footer className="sidebar-footer"><p>{status?.historyAvailable ? 'History is saved on this Windows account.' : 'Saved history is currently unavailable.'}<br/>Model: {MODEL_LABEL}.</p><button ref={settingsButton} className="settings-button" onClick={event => openDialog('settings', event.currentTarget)}><Icon name="settings"/><span>Settings</span></button></footer>
     </aside>
     <main className="main-panel" id="main" tabIndex={-1} hidden={workspace !== 'chat'} inert={workspace !== 'chat'}>
       {findOpen && <div className="find-bar"><label><span className="visually-hidden">Find in this conversation</span><input ref={findRef} data-edit-key="find" type="search" aria-label="Find in this conversation" maxLength={256} value={find} disabled={locked} onChange={event => setFind(event.target.value.slice(0,256))} onKeyDown={event => { if (event.key === 'Escape') { setFindOpen(false); setFind(''); draftRef.current?.focus(); } }}/></label><span role="status">{matchCount} {matchCount === 1 ? 'match' : 'matches'}</span><button className="icon-button" aria-label="Close find" onClick={() => { setFindOpen(false); setFind(''); draftRef.current?.focus(); }}><Icon name="close" size={16}/></button></div>}
       <div className="content-area">
-        {!entries.length ? <section className="welcome" aria-labelledby="welcome-title"><div className="ready-orb" aria-hidden="true"><img className="ready-artwork" src={readyArtwork} alt=""/></div><h1 id="welcome-title">Ready when you are.</h1></section> : <section className="messages" aria-label="Conversation messages">
+        {!entries.length ? <section className="welcome" aria-labelledby="welcome-title"><h1 id="welcome-title">Ready when you are.</h1></section> : <section className="messages" aria-label="Conversation messages">
           {entries.map(entry => <article key={entry.id} className={`message message-${entry.role}`}>
             <div className="message-avatar" aria-hidden="true">{entry.role === 'assistant' ? 'A' : 'Y'}</div>
             <div className="message-body">
-              <div className="message-meta"><strong>{entry.role === 'user' ? 'You' : 'Aster'}</strong>{entry.role === 'assistant' && <span>{MODEL_LABEL}</span>}</div>
+              <div className="message-meta"><strong>{entry.role === 'user' ? 'You' : 'Aster'}</strong>{entry.role === 'assistant' && <span>Model reply</span>}</div>
               <div className="message-text">{highlighted(entry.content || (entry.state === 'streaming' ? 'Waiting for a response…' : ''))}</div>
               {entry.role === 'user' && Boolean(entry.processedAttachments?.length) && <section className="processed-attachments" aria-label="Saved processed attachments">
                 <ul>{entry.processedAttachments!.map(item => <li key={item.id}>
                   <span><strong>{item.label}</strong><small>{item.kind === 'text' ? 'Processed text' : item.kind === 'image' ? 'Processed image' : `${item.pageCount} processed ${item.pageCount === 1 ? 'page' : 'pages'}`} · local history only</small></span>
                   {item.kind === 'text' ? <span className="attachment-details">Processed text is included in the message above.</span> : <button type="button" className="secondary-action" disabled={locked || Boolean(dialog) || !bridge.viewProcessedAttachment} aria-label={`View processed pages for ${item.label}`} onClick={event => void viewProcessedAttachment(entry, item, event.currentTarget)}>View processed pages</button>}
                 </li>)}</ul>
-                <p>Original files and disclosure permissions are not retained. {entry.processedAttachments!.some(item => item.kind === 'pdf') ? 'Reattach the original PDF for another complete native reading. ' : ''}{entry.processedAttachments!.some(item => item.kind !== 'text') ? 'Opening this local view sends nothing to Meta.' : 'Processed text is already included in the message; no original is restored.'}</p>
+                <p>Original files and disclosure permissions are not retained. {entry.processedAttachments!.some(item => item.kind === 'pdf') ? 'The original PDF is not available in this historical view. ' : ''}{entry.processedAttachments!.some(item => item.kind !== 'text') ? 'Opening this local view sends nothing to a provider.' : 'Processed text is already included in the message; no original is restored.'}</p>
               </section>}
-              {entry.role === 'assistant' && <p className={entry.state === 'completed' || entry.state === 'streaming' ? 'visually-hidden' : 'inline-state'} role="status">{entry.state === 'streaming' ? 'Receiving response' : entry.state === 'completed' ? 'Response completed' : entry.state === 'interrupted' ? 'Interrupted before restart. This incomplete response is not reused as context.' : entry.state === 'refused' ? 'Response refused. Not reused as context.' : entry.state === 'truncated' ? (entry.content.trim() ? 'Response truncated. Not reused as context.' : 'Meta reached the output limit before returning visible text. Try a shorter request or a lower reasoning effort.') : entry.state === 'cancelled' ? 'Response stopped. Displayed text may be incomplete; spending may remain unresolved.' : 'Response failed. Displayed text may be incomplete; spending may remain unresolved.'}</p>}
+              {entry.role === 'assistant' && <p className={entry.state === 'completed' || entry.state === 'streaming' ? 'visually-hidden' : 'inline-state'} role="status">{entry.state === 'streaming' ? 'Awaiting provider response' : entry.state === 'completed' ? 'Response completed' : entry.state === 'interrupted' ? 'Interrupted before restart. This incomplete response is not reused as context.' : entry.state === 'refused' ? 'Response refused. Not reused as context.' : entry.state === 'truncated' ? (entry.content.trim() ? 'Response truncated. Not reused as context.' : 'OpenAI reached the output limit before returning visible text. Try a shorter request or a lower reasoning effort.') : entry.state === 'cancelled' ? 'Response stopped. Displayed text may be incomplete; spending may remain unresolved.' : 'Response failed. Displayed text may be incomplete; spending may remain unresolved.'}</p>}
             </div>
           </article>)}<div ref={endRef}/>
         </section>}
       </div>
       <div className="composer-zone" data-credential-prompt={compactCredentialPrompt || undefined}>
+        {!dialog && unreadTasks > 0 && <div className="credential-notice" role="status">
+          <span>{unreadTasks === 1 ? '1 scheduled task is due.' : unreadTasks + ' scheduled tasks are due.'}</span>
+          <button type="button" disabled={locked || speechActive} onClick={event => { setSettingsTab('notifications'); openDialog('settings', event.currentTarget); }}>Open Notifications</button>
+        </div>}
         {status && status.credentialValidation !== 'valid' && <div className="credential-notice" role="status"><span>{credentialGuidance}</span><button onClick={event => { setSettingsTab('usage'); openDialog('settings', event.currentTarget); }}>Open Settings</button></div>}
         {!dialog && !status?.budget.limitReached && status?.budget.warningLevel === 1 && monthlyPolicy && <p className="notice" role="alert">First spending warning: at least {(10_000 - monthlyPolicy.firstRemainingBps) / 100}% of the monthly limit has been used.</p>}
         {!dialog && !status?.budget.limitReached && status?.budget.warningLevel === 2 && monthlyPolicy && <p className="notice" role="alert">Second spending warning: at least {(10_000 - monthlyPolicy.secondRemainingBps) / 100}% of the monthly limit has been used.</p>}
@@ -1263,7 +1293,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
           </div>{activeRequest || status?.activeRequest ? <button className="send-button" aria-label="Stop response" title="Stop does not erase unresolved charges" onClick={() => void cancel()} disabled={!activeRequest || cancelling}><Icon name="stop"/></button> : <button className="send-button" aria-label="Send message" title={sendGuidance ?? availability} aria-describedby={sendGuidance ? 'composer-guidance send-prerequisite' : 'composer-guidance'} onClick={() => void send()} disabled={!canSend || Boolean(dialog)}><Icon name="send"/></button>}</div>
         </div>
         <p id="message-limit" className={`message-limit ${bytes > MAX_MESSAGE_BYTES ? 'over-limit' : ''}`}>{bytes.toLocaleString('en-GB')} / {MAX_MESSAGE_BYTES.toLocaleString('en-GB')} UTF-8 bytes{bytes > MAX_MESSAGE_BYTES ? ' — message too long' : ''}</p>
-        <p id="composer-guidance" className="composer-hint">Enter sends · Shift+Enter adds a line · Classify the complete message and attachments. Only eligible public or synthetic content; Meta may use inputs and responses for training.</p>
+        <p id="composer-guidance" className="composer-hint">Enter sends · Shift+Enter adds a line · Classify the complete message. Only eligible public or synthetic text is allowed. Every send needs Windows approval.</p>
         <p className="availability" role="status">{status?.availability === 'needs_terms' && status.credentialValidation === 'valid'
           ? <button type="button" className="availability-action" disabled={locked || Boolean(dialog)} onClick={event => { setSettingsTab('usage'); openDialog('settings', event.currentTarget); }}>{availability}</button>
           : availability}</p>
@@ -1286,46 +1316,47 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
       {speechPhase !== 'idle' && <p className="notice" role="status">{speechStatus[speechPhase]}</p>}
       {notice && <div className="notice" role="status"><span>{notice}</span><button className="icon-button" aria-label="Dismiss notice" onClick={() => setNotice(null)}><Icon name="close" size={16}/></button></div>}
       {dialog === 'quit' ? <div className="help-copy"><p>Quitting will discard unsent drafts and temporary attachments held in this process. Saved conversations, credentials and spending records will not be removed or reset.</p><div className="settings-actions"><button className="secondary-action" data-default-cancel onClick={() => setDialog(null)}>Keep working</button><button className="primary-action" disabled={locked || !bridge.windowAction} onClick={() => { dialogStateRef.current = null; setDialog(null); void windowAction('close'); }}>Discard drafts and quit</button></div></div> : dialog === 'help' ? <div className="help-copy">
-        {helpPage === 'documentation' && <p>Choosing files with + adds to the current temporary attachment batch. Cancelling retains the previous selection and your text draft. The combined batch stays within four files and its original five-minute lifetime; adding files does not extend that lifetime. Processed text is already included in the saved user message. View processed pages is a local native viewer for image/PDF derivatives, not an original-file reader or disclosure approval.</p>}
-        {helpPage === 'documentation' && <p>The combined native PDF-original and normalised-image bytes sent inline must fit 16 MiB before base64 encoding; the complete serialised reviewed request must fit 24 MiB. These additional mixed-egress limits can refuse a batch that fits the separate source and processed-image limits; nothing is silently truncated. Encrypted processed history is limited to 16 MiB cumulative processed content per conversation, including inert text and PNG pages, without automatic eviction or quota reset.</p>}
-        {helpPage === 'documentation' && <><p>Aster uses one model: {MODEL_LABEL}. Responses are generated externally, not on this laptop.</p><p>Use only synthetic examples or public material whose rights and eligibility are established. Personal, confidential, sensitive and unknown content is prohibited. A public source can still contain personal information. Each full outgoing conversation needs fresh native disclosure review.</p><p>Ctrl+N creates a conversation; Ctrl+K searches saved conversation titles. Enter sends and Shift+Enter adds a line. Stop ends the visible request, not a possible charge. Failed, stopped, refused, truncated and interrupted responses are not automatically reused as context.</p><p>Saved history is encrypted for this Windows account. Other processes under the same account remain a risk. Removing a conversation hides it from history; encrypted recovery records remain and disk capacity is not reclaimed. Credentials, spending and file-recovery records are not removed.</p><p>Use + for a native Windows file selection only when the host admits attachment import. Direct formats are TXT, MD, JSON, XML, YAML, CSV, TSV, PNG, JPG, JPEG, static GIF and PDF; no more than four temporary attachments are admitted. Adding a file does not send it, approve it or grant project access.</p><p>Each original is limited to 8 MiB and the current batch to 16 MiB. PDFs are limited to 20 pages per batch; every admitted page is processed for local preview at 150 DPI. Images are limited to 4,096 pixels per dimension and 4,194,304 decoded pixels; GIF must have one frame. A file's processed image output must fit 4 MiB. The complete prompt and text attachment context must fit the 32,768-byte message limit.</p><p>DOCX, XLSX and PPTX are not imported directly. Convert the complete document to PDF externally with your own trusted tool, such as your own LibreOffice installation, and check every page, sheet, print range and visual before attaching it. Aster does not invoke or require an Office converter. Unsupported, excessive or unsafe files are refused rather than silently truncated.</p><p>A PDF is sent natively to Meta from its immutable temporary copy, only after the complete native disclosure review. Processed page-images are a local preview/history representation, not a replacement for that native PDF request. The full original can contain metadata and hidden content that the page preview does not show; confirm eligibility of the complete source, not just its visible pages.</p><p>Originals are temporary and are not restored after restart. Removing an attachment or switching chats discards its temporary identifier. Encrypted history retains only processed content, all processed PDF pages and responses. View processed pages opens a local native view without a Meta request. These pages are not automatically resent, and no original, file-read permission or disclosure approval is reconstructed. Reattach the original PDF for another complete native reading.</p><p>To dictate, select the microphone beside the reasoning selector and approve recording in Windows. Select Finish dictation to transcribe locally with whisper.cpp. Review the editable draft and classify it before sending.</p><p>Main-chat/model tools, local project reads and file writes, browser, shell and general web access remain disabled. The separate GitHub popup supports explicit native-reviewed account/repository selection and bounded file reading only; it grants no write, merge or Meta disclosure permission. The monthly spending limit is not a provider billing balance and does not cover activity outside Aster.</p><p>Unsent text drafts stay in memory while switching chats. They are not saved between restarts. Quit reviews unsent draft and temporary attachment loss with Keep working selected by default.</p><p>Find counts literal case-insensitive matches in the visible conversation. At most the first 512 matches in each message are highlighted; no protected-store or network search occurs.</p></>}
+        {helpPage === 'documentation' && <><p>Aster's model is {MODEL_LABEL}. This engineering profile keeps live model access off; the separately gated Windows acceptance profile uses the OpenAI Responses API for text only.</p><p>Use only synthetic examples or public material whose rights and eligibility are established. Personal, confidential, sensitive and unknown content is prohibited. Every complete outgoing context needs a separate native review.</p><p>Ctrl+N creates a conversation; Ctrl+K searches saved conversation titles. Enter sends and Shift+Enter adds a line. Stop ends the visible request, not a possible charge. Failed, stopped, refused, truncated and interrupted responses are not reused automatically.</p><p>Encrypted saved history remains local. Older Meta conversations are viewable but never forwarded to OpenAI; start a new conversation to use GPT-6 Luna. Removing a conversation hides it; encrypted recovery records remain.</p><p>Chat attachments and automated package generation are unavailable in this candidate. A previously recorded image or PDF derivative can be viewed locally without a new file read or provider call. Office skills are separate local export workflows.</p><p>To dictate, select the microphone and approve recording in Windows. Dictation uses whisper.cpp locally. Review the draft and classify it before sending.</p><p>Model tools, mail/connector context and automatic context compaction are disabled. The local spending limit does not cover activity outside Aster. Unsent drafts remain in memory only. Find searches the visible conversation; at most 512 matches per entry are highlighted.</p></>}
         {helpPage === 'shortcuts' && <><p>Shortcuts apply to the active Aster field or local view. Busy actions and behind-dialogue shortcuts remain unavailable. Clipboard access can be refused by the WebView; no background clipboard reader is used.</p><p>Ctrl + mouse wheel zooms the local interface. Ctrl++ (including Ctrl+= or keypad plus), Ctrl+- and Ctrl+0 use the same 80–150% range. The current percentage appears for one second after each admitted zoom action.</p><dl className="shortcut-list">{Object.values(menuGroups).flat(2).filter(item => item.shortcut).map(item => <div key={item.action}><dt>{item.label}</dt><dd>{item.shortcut}</dd></div>)}<div><dt>Send / add a line</dt><dd>Enter / Shift+Enter</dd></div><div><dt>Menu navigation</dt><dd>Arrow keys, Home, End, Escape</dd></div></dl></>}
         {helpPage === 'news' && <>
           <p>Aster Desktop v{packageInfo.version.replace('+', '.')} includes local whisper.cpp dictation in the composer. Select the microphone, confirm in Windows, then finish dictation to edit the text before classifying and sending it.</p>
-          <p>New conversations, attachment import and sends require current-key authentication proof. A configured key alone is not proof; successful validation does not establish inference, billing, quota or capacity. Saved history remains locally viewable.</p>
+          <p>Google Calendar under Plugins (read-only; live access disabled in the default build) and the local Aster_security_audit guide under Skills.</p>
+          <p>GPT-6 Luna is the default model. Live model access is disabled in this engineering profile. Authentication alone would not establish inference, billing, quota or capacity.</p>
           <p>Personalization is exclusively local and never becomes provider, summary, package, GitHub or diagnostic context. The local catalogue supports bounded inert editors, JSON import and enable preferences, including the read-only Aster Builder instructions; scripts, hooks and third-party MCP execution remain unavailable.</p>
-          <p>Muse Spark generation uses only an explicitly classified eligible description and a separate native review. Its fresh ordinary local conversation retains the description, prompt and response. Only a completed valid result opens an unsaved draft; Save and enable remain separate.</p>
-          <p>The dedicated Aster GitHub App has separate native account and bounded file-read intents. Enable its catalogue preference before Connect; enabling alone does not connect. Expiry or restart requires deliberate reconnect, not automatic refresh. File changes, issues, pull requests and merges remain unavailable; private repository content must not be sent to Meta. Native/live connector acceptance is not established by this view.</p>
+          <p>Local creators remain available. Model-assisted package generation is disabled for this candidate.</p>
+          <p>The dedicated Aster GitHub App has separate native account and bounded file-read intents. Enable its catalogue preference before Connect; enabling alone does not connect. Expiry or restart requires deliberate reconnect, not automatic refresh. File changes, issues, pull requests and merges remain unavailable; private repository content must not be sent to the model. Native/live connector acceptance is not established by this view.</p>
+          <p>Notifications opens Scheduled Tasks for local UTC reminders. In Addons, Plugin Creator previews a portable plugin and Skill Creator previews a SKILL.md file. New packages are inert and start disabled.</p>
           <p>Automatic context compaction is unfinished. The existing context limits remain in force; no silent truncation or successful compaction is claimed.</p>
-          <p>Inherited attachment behaviour remains: + requests native file selection and Classify content stays below Extra high. DOCX, XLSX and PPTX require complete external PDF conversion. Native PDF bytes remain temporary; encrypted history retains processed pages and responses, and another complete native PDF reading requires reattachment. Local processed-page viewing makes no Meta request and restores no approval.</p>
+          <p>Chat attachment import is disabled. Existing processed media may be viewed locally; no file access or disclosure approval is restored.</p>
           <p>The dark window starts hidden and has a one-shot native reveal after a shell scheduling signal and at least six seconds. An independent ten-second reveal attempt does not wait for status, history or a missing signal, but requires an available UI loop and operating system. Native show or scoped-hook failure remains possible and is recorded in closed diagnostics; visibility and completed paint are not guaranteed. Bounded content-free rendering observations do not establish compositor completeness or a flicker cure. The owner-reported flashes remain under investigation; installed Windows acceptance remains separate.</p>
           <p>Ctrl + mouse wheel, main-key and keypad shortcuts retain bounded interface zoom and one-second percentage feedback. Existing branding assets and blue send/stop treatment are retained; the owner-reference layout, not predecessor geometry, governs this version.</p>
         </>}
-        {helpPage === 'troubleshooting' && <><p>If the host, history or spending needs attention, read the local notice and Settings. Do not reset protected records, remove unresolved charges or repeatedly retry a failed request.</p><p>Enter a key only in the native Windows dialogue. Do not paste keys into chat or diagnostic reports. A configured key does not prove a live connection.</p><p>If Windows or security software blocks the app, retain the exact alert and seek review. Do not disable protection or add exclusions. Opening help does not submit files, logs or a Meta request.</p><p>Use Keep working to cancel quitting. If clipboard access fails, ordinary editing remains local; no alternative global reader is attempted.</p></>}
-        {helpPage === 'status' && <><p>Native host: {hostState === 'ready' ? 'Available; protocol 6.' : 'Unavailable or not yet verified.'}</p><p>Live inference, billing and capacity: unverified. No request or probe is made by this view.</p><p>Credential: {status?.configured ? 'Configured; bytes are not available here.' : 'Not configured or unavailable.'}</p><p>Authentication: {credentialGuidance}</p><p>Saved history: {status?.historyAvailable ? 'Available for this Windows account.' : 'Unavailable or unverified.'}</p><p>Contributor eligibility: {status?.contributor.eligible ? 'Recorded locally; not a live entitlement check.' : 'Unconfirmed.'}</p><p>Spending policy: {status?.budget.configured ? 'Configured locally; not a provider billing balance.' : 'Not configured or unavailable.'} {status?.budget.requiresReconciliation ? 'Pending reconciliation blocks sending.' : 'No current reconciliation flag; no zero-charge claim is made.'}</p><p>Native-selected attachment import: {status?.capabilities.attachmentImport && bridge.selectAttachments && bridge.removeAttachment ? 'Available; every disclosure still needs native review.' : 'Unavailable or unverified.'}</p><p>Main-chat/model tools, general filesystem access, shell, browser and general web access: disabled. Aster_obsidian is available in Addons → Skills; it does not supply request context. GitHub uses a separate reviewed native account/read route; its live acceptance is not established by this view. Mutations and merges remain unavailable.</p><p>Window controls: {bridge.windowAction ? 'Native bounded actions available; installed behaviour requires acceptance.' : 'Unavailable in this host.'}</p></>}
+        {helpPage === 'troubleshooting' && <><p>If the host, history or spending needs attention, read the local notice and Settings. Do not reset protected records, remove unresolved charges or repeatedly retry a failed request.</p><p>Enter a key only in the native Windows dialogue. Do not paste keys into chat or diagnostic reports. A configured key does not prove a live connection.</p><p>If Windows or security software blocks the app, retain the exact alert and seek review. Do not disable protection or add exclusions. Opening help does not submit files, logs or an OpenAI request.</p><p>Use Keep working to cancel quitting. If clipboard access fails, ordinary editing remains local; no alternative global reader is attempted.</p></>}
+        {helpPage === 'status' && <><p>Native host: {hostState === 'ready' ? 'Available; protocol 6.' : 'Unavailable or not yet verified.'}</p><p>Live inference, billing and capacity: unverified. No request or probe is made by this view.</p><p>Credential: {status?.configured ? 'Configured; bytes are not available here.' : 'Not configured or unavailable.'}</p><p>Authentication: {credentialGuidance}</p><p>Saved history: {status?.historyAvailable ? 'Available for this Windows account.' : 'Unavailable or unverified.'}</p><p>OpenAI eligibility: {status?.contributor.eligible ? 'Recorded locally; not a live entitlement check.' : 'Unconfirmed.'}</p><p>Spending policy: {status?.budget.configured ? 'Configured locally; not a provider billing balance.' : 'Not configured or unavailable.'} {status?.budget.requiresReconciliation ? 'Pending reconciliation blocks sending.' : 'No current reconciliation flag; no zero-charge claim is made.'}</p><p>Native-selected attachment import: {status?.capabilities.attachmentImport && bridge.selectAttachments && bridge.removeAttachment ? 'Available; every disclosure still needs native review.' : 'Unavailable or unverified.'}</p><p>Main-chat/model tools, general filesystem access, shell, browser and general web access: disabled. Aster_obsidian is available in Addons → Skills; it does not supply request context. GitHub uses a separate reviewed native account/read route; its live acceptance is not established by this view. Mutations and merges remain unavailable.</p><p>Window controls: {bridge.windowAction ? 'Native bounded actions available; installed behaviour requires acceptance.' : 'Unavailable in this host.'}</p></>}
         {helpPage === 'status' && <ReleaseCheckStatus bridge={bridge}/>}
-        {helpPage === 'about' && <><BuildIdentity/><p>Windows 11 x64. The build identity is not a production or live-provider acceptance claim.</p><p>{MODEL_LABEL} is the sole admitted model. Responses are generated by Meta.</p><p>British English interface. History is protected for this Windows account; unsent drafts remain process memory only.</p></>}
+        {helpPage === 'about' && <><BuildIdentity/><p>Windows 11 x64. The build identity is not a production or live-provider acceptance claim.</p><p>{MODEL_LABEL} is the configured model. Live provider access depends on the build profile.</p><p>British English interface. History is protected for this Windows account; unsent drafts remain process memory only.</p></>}
       </div> : <div className="settings-layout">
-        <nav className="settings-navigation" aria-label="Settings sections">{([['usage','Usage'],['personalization','Personalization'],['local','Local data'],['customize','Addons'],['about','About']] as const).map(([value,label]) => <button key={value} aria-current={settingsTab === value ? 'page' : undefined} onClick={() => setSettingsTab(value)}>{label}</button>)}</nav>
+        <nav className="settings-navigation" aria-label="Settings sections">{([['notifications','Notifications'],['personalization','Personalization'],['usage','Usage'],['local','Local data'],['customize','Addons'],['about','About']] as const).map(([value,label]) => <button key={value} aria-current={settingsTab === value ? 'page' : undefined} onClick={() => setSettingsTab(value)}>{label}</button>)}</nav>
         <div className="settings-content">
-        {versionExpired && settingsTab === 'usage' && <p className="inline-state">This Aster build has expired. Contributor terms and spending configuration are unavailable until you update. You can still review pending charges.</p>}
+        <div hidden={settingsTab !== 'notifications'}><ScheduleTasks {...schedule} disabled={locked || speechActive} canPrepareDraft={canPrepareTask} onPrepareDraft={prepareScheduledDraft}/></div>
+        {versionExpired && settingsTab === 'usage' && <p className="inline-state">This Aster build has expired. OpenAI data use and spending configuration are unavailable until you update. You can still review pending charges.</p>}
         <div hidden={settingsTab !== 'personalization'}><Personalization bridge={bridge} locked={locked} onNavigationBlockedChange={profileNavigation}/></div>
         <section hidden={settingsTab !== 'customize'} className="settings-section"><h3>Addons workspace</h3><p>Skills and Plugins have a full-page local workspace. Opening it preserves the chat, its draft, classification and temporary attachments. Personalization stays separately in Settings and is never used to generate a package.</p><p>Save or clear any changed Personalization before opening Addons. Alternatively, explicitly close Settings to discard unsaved profile edits, then reopen it. A local profile change in progress must finish first.</p><button className="primary-action" disabled={locked || profileNavigationBlocked || workspace === 'customize'} onClick={openCustomize}>Open Addons workspace</button></section>
         <section hidden={settingsTab !== 'about'} className="settings-section"><h3>About Aster</h3><BuildIdentity/><p>Native, installed and live acceptance remain separate.</p><p>Personalization is exclusively local. Skills and imported plugins are inert instructions, not permissions. Context compaction is not available until its provider accounting and migration are qualified.</p><p>The owner-reported flicker remains under investigation. Startup delays are not evidence of a cure.</p><RenderingDiagnostics bridge={bridge}/></section>
         <div hidden={settingsTab !== 'usage'}>
-        <section className="settings-section"><h3>Contributor terms and eligibility</h3><p>Terms revision: {status?.contributor.termsRevision ?? 'Unavailable'}. {status?.contributor.accepted ? 'Reviewed locally.' : 'Not yet reviewed.'} {status?.contributor.eligible ? 'Owner eligibility declaration recorded.' : 'Eligibility unconfirmed.'}</p><p>Contributor permits training on inputs and responses. Sensitive, personal and confidential content is prohibited; consent cannot make prohibited content admissible.</p><p>Aster checks public GitHub Releases for a newer stable Windows installer. The check sends no keys or conversations, and never downloads or installs updates.</p><button className="primary-action" disabled={locked || !status || versionExpired} onClick={() => void nativeAction(() => bridge.acceptContributorTerms(), 'The Contributor terms or eligibility review was not accepted.')}>Review terms and eligibility in Windows</button></section>
-        <section className="settings-section"><h3>Meta credential</h3><p>{credentialGuidance}</p>{status?.credentialAvailable && <p>Use the Windows dialogue below, or save a generic credential named <code>AsterDesktop/MetaModelAPI/v1</code> in Windows Credential Manager and select Validate key in Windows.</p>}<div className="settings-actions"><button className="primary-action" disabled={locked || !status?.credentialAvailable} onClick={() => void nativeAction(() => bridge.configureCredential(), 'The credential could not be configured. Check the native Windows dialogue.')}>{!status?.credentialAvailable ? 'Credential store unavailable' : status.configured ? 'Change key in Windows' : 'Set up key in Windows'}</button><button className="secondary-action" disabled={locked || Boolean(status?.budget.limitReached) || !status?.configured || !bridge.verifyCredential} onClick={() => void nativeAction(() => bridge.verifyCredential!(), 'Key validation could not be completed. The existing key was not labelled invalid.')}>Validate key in Windows</button><button className="secondary-action" disabled={locked || !status?.configured} onClick={() => void nativeAction(() => bridge.removeCredential(), 'The credential was not removed. Check the native confirmation.')}>Remove key…</button></div></section>
+        <section className="settings-section"><h3>OpenAI data use and eligibility</h3><p>Terms revision: {status?.contributor.termsRevision ?? 'Unavailable'}. {status?.contributor.accepted ? 'Reviewed locally.' : 'Not yet reviewed.'} {status?.contributor.eligible ? 'Owner eligibility declaration recorded.' : 'Eligibility unconfirmed.'}</p><p>OpenAI processes the reviewed request. Request storage is disabled, but that does not promise zero provider retention. Sensitive, personal and confidential content is prohibited.</p><p>This engineering build makes no automatic release discovery request.</p><button className="primary-action" disabled={locked || !status || versionExpired} onClick={() => void nativeAction(() => bridge.acceptContributorTerms(), 'The OpenAI data use or eligibility review was not accepted.')}>Review terms and eligibility in Windows</button></section>
+        <section className="settings-section"><h3>OpenAI credential</h3><p>{credentialGuidance}</p>{status?.credentialAvailable && <p>Use the Windows dialogue below, or save a generic credential named <code>AsterDesktop/OpenAIAPI/v1</code> in Windows Credential Manager and select Validate key in Windows.</p>}<div className="settings-actions"><button className="primary-action" disabled={locked || !status?.credentialAvailable} onClick={() => void nativeAction(() => bridge.configureCredential(), 'The credential could not be configured. Check the native Windows dialogue.')}>{status?.availability === 'qualification_required' ? 'Live provider unavailable' : !status?.credentialAvailable ? 'Credential store unavailable' : status.configured ? 'Change key in Windows' : 'Set up key in Windows'}</button><button className="secondary-action" disabled={locked || Boolean(status?.budget.limitReached) || !status?.configured || !bridge.verifyCredential} onClick={() => void nativeAction(() => bridge.verifyCredential!(), 'Key validation could not be completed. The existing key was not labelled invalid.')}>Validate key in Windows</button><button className="secondary-action" disabled={locked || !status?.configured} onClick={() => void nativeAction(() => bridge.removeCredential(), 'The credential was not removed. Check the native confirmation.')}>Remove key…</button></div></section>
         <section className="settings-section usage-billing">
           <h3>Provider billing profile</h3>
           <p>{status?.budget.fiscalProfileConfigured && status.budget.configurationExpiresAt != null
             ? `Active through ${displayLocalTime(status.budget.configurationExpiresAt)} (local Windows time).`
-            : 'Not active — complete and confirm the financial review.'} The monthly limit and VAT are set below in Monthly spending policy. Confirm these separate bounds because Meta bills in US dollars.</p>
+            : 'Not active — complete and confirm the financial review.'} The monthly limit and VAT are set below in Monthly spending policy. Confirm these separate bounds because OpenAI bills in US dollars.</p>
           <p id="budget-expiry-guidance">{status?.budget.configurationMaxUntil != null ? `Choose a future expiry no later than ${displayLocalTime(status.budget.configurationMaxUntil)} (local Windows time).` : 'No financial review window is currently available.'} The profile lasts up to 31 days.</p>
           <div className="financial-fields">{([['rate','GBP per USD (integer parts per million)'],['margin','Safety margin (basis points)'],['payment','Payment charges (basis points)']] as const).map(([field,label]) => <label key={field}>{label}<input inputMode="numeric" value={budgetFields[field]} onChange={event => setBudgetFields(current => ({ ...current, [field]: event.target.value }))} disabled={locked || versionExpired}/></label>)}
           <label>Valid until (local Windows time; maximum 31 days)<input type="datetime-local" min={localDateTime(Math.floor(Date.now() / 1000) + 60)} max={localDateTime(status?.budget.configurationMaxUntil)} aria-describedby="budget-expiry-guidance" value={budgetFields.validUntil} onChange={event => setBudgetFields(current => ({ ...current, validUntil: event.target.value }))} disabled={locked || versionExpired}/></label></div>
           <button className="secondary-action" disabled={locked || !status || versionExpired || status.budget.configurationMaxUntil === null} onClick={submitBudget}>Review billing profile in Windows</button>
         </section>
-        {Boolean(status?.budget.pending.length) && <section className="settings-section"><h3>Pending request charges</h3><p>Use your Meta statement or dashboard to confirm each charge. This is owner-confirmed reconciliation, not API-measured usage. Each proposal needs a separate native confirmation; no balance reset is available.</p>{status?.budget.pending.map(item => <div className="pending-charge" key={item.requestId}><p>Request: {item.requestId}<br/>Period: {item.period} · Reserved: {formatGbp(item.reservationNanoGbp)} · {item.dispatched ? 'Dispatch may have occurred' : 'Not marked dispatched'}</p><label>Statement-confirmed charge in GBP for {item.requestId}<input inputMode="decimal" value={reconciliationCharges[item.requestId] ?? ''} onChange={event => setReconciliationCharges(current => ({ ...current, [item.requestId]: event.target.value }))} disabled={locked}/></label><button className="secondary-action" disabled={locked} onClick={() => reconcile(item.requestId)}>Review this charge in Windows</button></div>)}</section>}
+        {Boolean(status?.budget.pending.length) && <section className="settings-section"><h3>Pending request charges</h3><p>Check the original provider and account in the native quote, then confirm each charge against its statement or dashboard. This is owner-confirmed reconciliation, not API-measured usage. Each proposal needs a separate native confirmation; no balance reset is available.</p>{status?.budget.pending.map(item => <div className="pending-charge" key={item.requestId}><p>Request: {item.requestId}<br/>Period: {item.period} · Reserved: {formatGbp(item.reservationNanoGbp)} · {item.dispatched ? 'Dispatch may have occurred' : 'Not marked dispatched'}</p><label>Statement-confirmed charge in GBP for {item.requestId}<input inputMode="decimal" value={reconciliationCharges[item.requestId] ?? ''} onChange={event => setReconciliationCharges(current => ({ ...current, [item.requestId]: event.target.value }))} disabled={locked}/></label><button className="secondary-action" disabled={locked} onClick={() => reconcile(item.requestId)}>Review this charge in Windows</button></div>)}</section>}
           <section className="settings-section">
             <h3>Monthly spending policy</h3>
             <div className="financial-fields">
@@ -1337,7 +1368,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
             <button className="secondary-action" disabled={locked || !status || versionExpired || status.budget.configurationMaxUntil === null} onClick={submitMonthlyBudget}>Review monthly spending in Windows</button>
           </section>
           <UsageStatus budget={status?.budget}/>
-        </div><div hidden={settingsTab !== 'local'}><section className="settings-section"><h3>Saved conversations</h3><p>Host-owned, encrypted history persists across restarts. Loading it restores processed display content and responses, never original files, approvals, active requests or financial authority. Historical page views are local only; reattach a PDF for another complete native reading. No history import or export is enabled.</p><button className="secondary-action" disabled={locked || !conversation || (historyReadRetry?.id === conversation.id && historyReadRetry.removal === 'unverified')} onClick={() => void removeConversation()}><Icon name="trash" size={15}/> Remove this conversation from history…</button>{historyReadRetry && <button type="button" className="secondary-action" disabled={locked} onClick={() => void retryHistoryRead()}>Refresh saved history</button>}<p>Removal needs native confirmation. Encrypted recovery records remain and disk capacity is not reclaimed. Spending, credentials and file-recovery records are unchanged.</p></section></div>
+        </div><div hidden={settingsTab !== 'local'}><section className="settings-section"><h3>Saved conversations</h3><p>Host-owned, encrypted history persists across restarts. Loading it restores processed display content and responses, never original files, approvals, active requests or financial authority. Historical page views are local only; original files are not restored. No history import or export is enabled.</p><button className="secondary-action" disabled={locked || !conversation || (historyReadRetry?.id === conversation.id && historyReadRetry.removal === 'unverified')} onClick={() => void removeConversation()}><Icon name="trash" size={15}/> Remove this conversation from history…</button>{historyReadRetry && <button type="button" className="secondary-action" disabled={locked} onClick={() => void retryHistoryRead()}>Refresh saved history</button>}<p>Removal needs native confirmation. Encrypted recovery records remain and disk capacity is not reclaimed. Spending, credentials and file-recovery records are unchanged.</p></section></div>
         </div>
       </div>}
     </section></div>}

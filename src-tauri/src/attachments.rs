@@ -440,6 +440,7 @@ impl AttachmentRegistry {
     }
     /// Move all originals once, before review. A denied/malformed selection
     /// cannot retain original allocations for later replay.
+    #[cfg(test)]
     pub(crate) fn consume(
         &mut self,
         conversation_id: &str,
