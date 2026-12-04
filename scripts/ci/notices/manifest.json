@@ -6,17 +6,17 @@
     {
       "ecosystem": "cargo",
       "name": "selectors",
-      "version": "0.38.0",
+      "version": "0.41.0",
       "declaredLicense": "MPL-2.0",
       "repository": "github.com/servo/stylo",
-      "vcsSha1": "572ecba2d1600e7c3d490586692a209faf703baa",
+      "vcsSha1": "34d25f741765a0bdb894f8271852e633299352d8",
       "pathInVcs": "selectors",
       "noticeFile": "Mozilla-MPL-2.0.txt",
       "noticeByteCount": 16726,
       "noticeSha256": "3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04",
       "originKind": "canonical-license-steward",
       "sourceUrl": "https://www.mozilla.org/media/MPL/2.0/index.txt",
-      "packageSourceAccessUrl": "https://github.com/servo/stylo/tree/572ecba2d1600e7c3d490586692a209faf703baa/selectors",
+      "packageSourceAccessUrl": "https://github.com/servo/stylo/tree/34d25f741765a0bdb894f8271852e633299352d8/selectors",
       "upstreamRepositoryOriginal": false
     },
     {
