@@ -26,7 +26,7 @@ A Windows 11 desktop assistant by Computación Zuliana C.A. (COMZULCA), built wi
 
 **Earlier Meta engineering reference: 0.2.5.2** (package version `0.2.5+2`). [PR #108](https://github.com/comzulca/Aster-desktop/pull/108) adds the read-only **Refresh Projects** action and shows the exact source commit and build type in **About Aster**. [PR #113](https://github.com/comzulca/Aster-desktop/pull/113) adds the London month refresh and labels the built-in and imported Obsidian skills distinctly. The runtime reference package and its separate ZIP and EXE hashes are in the [2 December engineering build record](docs/ENGINEERING-STATUS.md#2-december-2026-v0252-engineering-build). The [docs-only rebuild](docs/ENGINEERING-STATUS.md#2-december-2026-documentation-only-rebuild) has its own checksums but the same runtime. Installed Windows acceptance and live full-window compaction remain unqualified; this is not a stable release. [Setup and use](docs/SETUP-AND-USE.md) · [Windows acceptance](docs/qa/V0252-WINDOWS-PERSISTENCE-ACCEPTANCE.md).
 
-**Availability (30 November 2026):** [GitHub Releases](https://github.com/comzulca/Aster-desktop/releases) lists no stable Windows installer. For local QA, use the verified GitHub Actions artifact above, not a file selected only by its version or name.
+**Earlier Meta build availability (30 November 2026):** [GitHub Releases](https://github.com/comzulca/Aster-desktop/releases) lists no stable Windows installer. For Luna engineering QA, use the [4 December main build and checksums](docs/ENGINEERING-STATUS.md#4-december-2026-luna-engineering-build), not a file selected only by its version or name.
 
 [PR #99](https://github.com/comzulca/Aster-desktop/pull/99) introduced Projects, local vault controls and configurable monthly spending. The composer includes local Windows dictation with whisper.cpp. The [23 November security review](docs/qa/SECURITY-REVIEW-V025-20261123.md) and its unsigned installer apply to source `a8d6123`; [PR #87](https://github.com/comzulca/Aster-desktop/pull/87) addressed the four implementation findings. Physical-microphone and live acceptance remain separate.
 
@@ -55,6 +55,8 @@ SHA-256 70e566cc9a279fded4730ec05abe6496105daf81fccc701c87642a0737d39366
 See the [exact engineering receipt](docs/qa/FINAL-ENGINEERING-V024-20261105.md) for the source, artifact, ZIP digest, native probes, independent payload verification and qualification limits. GitHub Actions artifacts have limited retention; this is not a signed or published production release.
 
 ## Luna engineering candidate
+
+Use the [4 December main build and checksums](docs/ENGINEERING-STATUS.md#4-december-2026-luna-engineering-build) for the source integrated by PR #122. The earlier Meta installer has the same Windows version but different bytes and source revision.
 
 The default model profile is **GPT-6 Luna · Standard**. Live inference is disabled in the default engineering build: no API key is required for local QA, and chat does not send requests. A separately gated Windows acceptance build uses the OpenAI Responses API for text only; an account, credential or model label alone does not qualify inference. The default engineering build does not enable new chat attachments or full-window context compaction.
 
