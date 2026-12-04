@@ -943,6 +943,29 @@ mod pdf_test_diagnostic {
         });
     }
 
+    // A one-shot rendezvous private to the synthetic renderer thread. No
+    // scheduling, waiting or environment checks are compiled into the worker.
+    pub(super) struct WriterRendezvous {
+        pub(super) ready: std::sync::mpsc::Sender<()>,
+        pub(super) start: std::sync::mpsc::Receiver<()>,
+    }
+
+    std::thread_local! {
+        pub(super) static WRITER_RENDEZVOUS: Cell<Option<WriterRendezvous>> =
+            const { Cell::new(None) };
+    }
+
+    pub(super) fn rendezvous_before_writer() {
+        if let Some(sync) = WRITER_RENDEZVOUS.take() {
+            sync.ready
+                .send(())
+                .expect("PDF fixture dropped before readiness");
+            sync.start
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("PDF fixture did not release the renderer");
+        }
+    }
+
     pub(super) fn operation(stage: PdfFailureStage, edge: Edge) {
         emit(Marker::Operation(stage, edge));
     }
@@ -1021,6 +1044,8 @@ fn render_pdf(bytes: &[u8]) -> Result<Vec<ProcessedPage>, ProcessingError> {
         pdf_test_diagnostic::Edge::Enter,
     );
     // P9 TEST-ONLY END
+    #[cfg(test)]
+    pdf_test_diagnostic::rendezvous_before_writer();
     let writer = scoped_pdf_factories::data_writer(&stream)
         .map_err(fail(PdfFailureStage::CreateInputWriter))?;
     // P9 TEST-ONLY BEGIN
@@ -1960,11 +1985,22 @@ mod tests {
             let stream =
                 new_memory_stream().unwrap_or_else(|error| require("memory-stream", error));
             let expected = b"synthetic-scoped-factory";
-            let writer = {
+            let create_writer = || {
                 let factory = scoped_pdf_factories::data_writer_factory()
                     .unwrap_or_else(|error| require("writer-factory-activation", error));
                 scoped_pdf_factories::create_data_writer(&factory, &stream)
                     .unwrap_or_else(|error| require("writer-creation", error))
+            };
+            // Start the paired renderer only after the first scope dropped.
+            // At the second writer entry point both threads have initialized
+            // WinRT; neither thread exchanges any native handle with the other.
+            let paired = iteration == 1
+                && std::env::var_os("ASTER_PDF_QA_OVERLAP").as_deref()
+                    == Some(std::ffi::OsStr::new("1"));
+            let writer = if paired {
+                create_writer_while_rendering(create_writer)
+            } else {
+                create_writer()
             };
             writer.WriteBytes(expected).unwrap();
             assert_eq!(
@@ -2013,6 +2049,36 @@ mod tests {
         assert_eq!(encoder_ids[0], encoder_ids[1]);
     }
     // P10 TWO-APARTMENT TEST END
+
+    #[cfg(windows)]
+    fn create_writer_while_rendering(
+        create_writer: impl FnOnce() -> windows::Storage::Streams::DataWriter,
+    ) -> windows::Storage::Streams::DataWriter {
+        use std::sync::mpsc::channel;
+        use std::time::Duration;
+
+        std::thread::scope(|scope| {
+            let (ready, wait_for_ready) = channel();
+            let (start_renderer, start) = channel();
+            let renderer = scope.spawn(move || {
+                pdf_test_diagnostic::WRITER_RENDEZVOUS
+                    .set(Some(pdf_test_diagnostic::WriterRendezvous { ready, start }));
+                let pages = render_pdf(&synthetic_pdf(2)).expect("paired synthetic PDF render");
+                assert_eq!(pages.len(), 2);
+                let centre = (75 * 150 + 75) * 4;
+                assert_eq!(&pages[0].rgba[centre..centre + 4], &[255, 0, 0, 255]);
+                assert_eq!(&pages[1].rgba[centre..centre + 4], &[0, 0, 255, 255]);
+            });
+            wait_for_ready
+                .recv_timeout(Duration::from_secs(10))
+                .expect("paired renderer did not reach writer activation");
+            start_renderer.send(()).expect("paired renderer stopped");
+            let writer = create_writer();
+            renderer.join().expect("paired renderer failed");
+            println!("PDF lifecycle overlap: second writer rendezvous completed");
+            writer
+        })
+    }
 
     #[cfg(windows)]
     fn synthetic_pdf(page_count: usize) -> Vec<u8> {
