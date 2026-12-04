@@ -19,6 +19,13 @@ ON_INIT_INSERT = (
 )
 
 
+UPGRADE_PROMPT_VAR = "Var ExistingVersionKind\n"
+UPGRADE_PROMPT_COPY = (
+    "    ; Tauri CLI 2.13 language files use this name; older files still read $R4.\n"
+    "    StrCpy $ExistingVersionKind $R4\n"
+)
+
+
 COLLISION_GUARDS = {
     phase: (
         "  ; Keep other Aster installations intact even with a custom /D directory.\n"
@@ -47,7 +54,7 @@ class PrerequisiteSource(unittest.TestCase):
         self.assertEqual(self.nsis["installerHooks"], "windows/webview2-prerequisite.nsh")
         self.assertEqual(self.nsis["template"], "windows/installer.nsi")
 
-    def test_only_reviewed_prerequisite_and_product_guards(self):
+    def test_only_reviewed_installer_changes(self):
         template = (TAURI / self.nsis["template"]).read_text(encoding="utf-8")
         self.assertTrue(template.startswith(ATTRIBUTION))
         self.assertEqual(template.count(ON_INIT_INSERT), 1)
@@ -57,7 +64,22 @@ class PrerequisiteSource(unittest.TestCase):
             self.assertEqual(template.count(guard), 1)
             self.assertTrue(template.split(f"Section {phase}\n", 1)[1].startswith(guard))
             original = original.replace(guard, "", 1)
+        for reviewed in (UPGRADE_PROMPT_VAR, UPGRADE_PROMPT_COPY):
+            self.assertEqual(template.count(reviewed), 1)
+            original = original.replace(reviewed, "", 1)
         self.assertEqual(hashlib.sha256(original.encode("utf-8")).hexdigest(), UPSTREAM_SHA256)
+
+    def test_upgrade_prompt_keeps_both_tauri_language_contracts(self):
+        template = (TAURI / self.nsis["template"]).read_text(encoding="utf-8")
+        page = template.split("Function PageReinstall\n", 1)[1].split("FunctionEnd", 1)[0]
+        self.assertIn(UPGRADE_PROMPT_VAR, template.split("Function PageReinstall\n", 1)[0])
+        self.assertIn('StrCpy $R4 "$(older)"', page)
+        self.assertIn('StrCpy $R4 "$(unknown)"', page)
+        same_version, upgrade = page.split("${ElseIf} $R0 = 1", 1)
+        upgrade = upgrade.split("${ElseIf} $R0 = -1", 1)[0]
+        self.assertIn(UPGRADE_PROMPT_COPY + '    StrCpy $R1 "$(olderOrUnknownVersionInstalled)"', upgrade)
+        self.assertIn('StrCpy $R1 "$(alreadyInstalledLong)"', same_version)
+        self.assertNotIn("$ExistingVersionKind", same_version)
 
     def test_primary_bundle_keeps_existing_windows_identity(self):
         self.assertEqual(self.config["identifier"], "com.comzulca.aster-desktop")

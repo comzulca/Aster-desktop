@@ -57,27 +57,43 @@ describe('v0.2.2 single zoom and transient status (T-071/T-072/T-074)', () => {
     noPresentationAuthority(fake);
   });
   it('shows actual percent for 1000 ms from the latest action, keeps focus and cancels its sole timer on unmount', async () => {
-    const fake = fakeBridge(); const view = render(<App bridge={fake.bridge}/>); await ready(); vi.useFakeTimers();
-    const input = screen.getByRole('textbox', { name: 'Message for Aster' }); input.focus();
+    vi.useFakeTimers();
+    // The overdue budget snapshot can schedule its own 1,000-ms check at mount.
+    vi.setSystemTime(new Date('2026-12-03T22:44:00Z'));
     const schedule = vi.spyOn(window, 'setTimeout');
     const cancel = vi.spyOn(window, 'clearTimeout');
-    // Track Aster's actual 1,000-ms timer handles. DOM focus/selection can own
-    // other fake timers; their presence must not hide a missing zoom cleanup.
-    const zoomTimers = () => schedule.mock.calls.flatMap(([, delay], index) => delay === 1000 ? [schedule.mock.results[index].value] : []);
-    wheel({ ctrlKey: true, deltaY: -100 }); expect(status()?.textContent).toBe('110%'); expect(document.activeElement).toBe(input);
-    expect(zoomTimers()).toHaveLength(1);
+    const fake = fakeBridge();
+    const view = render(<App bridge={fake.bridge}/>);
+    await act(async () => {});
+    expect(screen.getByText('Ready for separately reviewed requests.')).toBeTruthy();
+    const input = screen.getByRole('textbox', { name: 'Message for Aster' }); input.focus();
+    const handlesAtDelay = (from: number) => schedule.mock.calls.flatMap(([, delay], index) =>
+      index >= from && delay === 1000 ? [schedule.mock.results[index].value] : []);
+    const budgetTimers = handlesAtDelay(0); // Before any zoom action.
+    expect(budgetTimers).toHaveLength(1);
+    const zoomAction = (action: () => unknown) => {
+      const from = schedule.mock.calls.length;
+      action();
+      const handles = handlesAtDelay(from);
+      expect(handles).toHaveLength(1);
+      return handles[0];
+    };
+    const initialTimer = zoomAction(() => wheel({ ctrlKey: true, deltaY: -100 }));
+    expect(status()?.textContent).toBe('110%'); expect(document.activeElement).toBe(input);
     act(() => vi.advanceTimersByTime(999)); expect(status()).toBeTruthy();
-    wheel({ ctrlKey: true, deltaY: -100 }); expect(status()?.textContent).toBe('120%');
-    expect(zoomTimers()).toHaveLength(2); expect(cancel).toHaveBeenCalledWith(zoomTimers()[0]);
+    zoomAction(() => wheel({ ctrlKey: true, deltaY: -100 })); expect(status()?.textContent).toBe('120%');
+    expect(cancel).toHaveBeenCalledWith(initialTimer);
+    expect(cancel).not.toHaveBeenCalledWith(budgetTimers[0]);
     act(() => vi.advanceTimersByTime(1)); expect(status()).toBeTruthy();
+    expect(fake.bridge.getStatus).toHaveBeenCalledTimes(2);
     act(() => vi.advanceTimersByTime(998)); expect(status()).toBeTruthy();
     act(() => vi.advanceTimersByTime(1)); expect(status()).toBeNull();
-    fireEvent.keyDown(window, { key: '0', ctrlKey: true }); expect(status()?.textContent).toBe('100%');
-    act(() => vi.advanceTimersByTime(999)); fireEvent.keyDown(window, { key: '0', ctrlKey: true });
+    const reset = () => fireEvent.keyDown(window, { key: '0', ctrlKey: true });
+    const resetTimer = zoomAction(reset); expect(status()?.textContent).toBe('100%');
+    act(() => vi.advanceTimersByTime(999));
+    const pendingZoomTimer = zoomAction(reset);
     act(() => vi.advanceTimersByTime(1)); expect(status()?.textContent).toBe('100%');
-    expect(zoomTimers()).toHaveLength(4);
-    expect(cancel).toHaveBeenCalledWith(zoomTimers()[2]);
-    const pendingZoomTimer = zoomTimers()[3];
+    expect(cancel).toHaveBeenCalledWith(resetTimer);
     expect(cancel).not.toHaveBeenCalledWith(pendingZoomTimer);
     view.unmount(); expect(cancel).toHaveBeenCalledWith(pendingZoomTimer);
     expect(wheel({ ctrlKey: true, deltaY: -10 }).defaultPrevented).toBe(false);
