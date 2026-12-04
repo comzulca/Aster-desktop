@@ -243,3 +243,32 @@ it('does not rebase an open editor over a newer version of the same task', async
   expect(host.update).not.toHaveBeenCalled();
   expect((screen.getByLabelText('Task title') as HTMLInputElement).value).toBe('My unsubmitted edit');
 });
+
+it('returns keyboard focus to Open Notifications after closing Settings', async () => {
+  const host = fixture([dueTask]);
+  render(<App bridge={host.bridge}/>);
+  await screen.findByText('1 scheduled task is due.');
+  await userEvent.click(button('View'));
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Toggle Sidebar' }));
+  expect(screen.queryByRole('complementary', { name: 'Conversation navigation' })).toBeNull();
+  const opener = button('Open Notifications');
+  await userEvent.click(opener);
+  expect(screen.queryByRole('button', { name: 'Open Notifications' })).toBeNull();
+  await userEvent.keyboard('{Escape}');
+  expect(document.activeElement).toBe(button('Open Notifications'));
+  expect(host.update).not.toHaveBeenCalled();
+});
+
+it('focuses the composer when the last reminder is dismissed and the sidebar is hidden', async () => {
+  const host = fixture([dueTask]);
+  render(<App bridge={host.bridge}/>);
+  await screen.findByText('1 scheduled task is due.');
+  await userEvent.click(button('View'));
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Toggle Sidebar' }));
+  await userEvent.click(button('Open Notifications'));
+  await userEvent.click(button('Dismiss reminder for Read the figures'));
+  await waitFor(() => expect(screen.queryByRole('list', { name: 'Due reminders' })).toBeNull());
+  await userEvent.click(button('Close dialogue'));
+  expect(screen.queryByRole('button', { name: 'Open Notifications' })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByLabelText('Message for Aster'));
+});
