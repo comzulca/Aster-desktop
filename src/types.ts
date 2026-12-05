@@ -57,7 +57,6 @@ export interface SendMessageIntent {
   requestId: string;
   modelId: ModelId;
   message: string;
-  dataClass: DataClass;
   reasoningEffort: ReasoningEffort;
   attachmentIds?: string[];
 }

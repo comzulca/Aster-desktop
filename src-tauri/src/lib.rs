@@ -933,7 +933,6 @@ struct SendIntent {
     request_id: String,
     model_id: String,
     message: String,
-    data_class: String,
     reasoning_effort: String,
     #[serde(default)]
     attachment_ids: Vec<String>,
@@ -1251,6 +1250,8 @@ async fn accept_contributor_terms(
     host: State<'_, Host>,
 ) -> Result<TermsReceipt, String> {
     trusted(&window)?;
+    // Offline QA must not append a new provider consent revision.
+    require_luna_live_build()?;
     let guard = host.enter_native_dialog()?;
     host.idle()?;
     host.release_lifecycle.require_current(now()?)?;
@@ -1259,7 +1260,7 @@ async fn accept_contributor_terms(
     }
     let document = operation(
         serde_json::json!({"operation":"OpenAI Luna Standard use and disclosure review","termsRevision":contributor::OPENAI_TERMS_REVISION,
-        "model":DEFAULT_MODEL,"destination":luna::ENDPOINT,"disclosure":"Only eligible public or synthetic text is admitted. Aster sends the exact separately approved input with response storage disabled; this is not a promise of zero provider retention. No tools or connector content are sent automatically.",
+        "model":DEFAULT_MODEL,"destination":luna::ENDPOINT,"disclosure":"Only your own authorized, non-sensitive text is admitted. Do not include secrets, confidential information, protected personal data, or unauthorized third-party data. Aster sends the exact separately approved input with response storage disabled; this is not a promise of zero provider retention. No attachments, tools or connector content are sent.",
         "ownerAttestation":"I checked that my direct OpenAI API project and intended use are permitted. Aster does not verify my full account entitlements or provider retention settings.",
         "spending":"Cancel, refusal or failure after dispatch may cost money. Uncertain usage requires statement-confirmed reconciliation. The local limit excludes activity outside Aster and is not the invoice.",
         "usagePolicies":"https://openai.com/policies/usage-policies/","apiDataControls":"https://developers.openai.com/api/docs/guides/your-data",
@@ -1905,8 +1906,7 @@ async fn send_message_for_origin(
     if !input.attachment_ids.is_empty() {
         return Err("attachment_unavailable".into());
     }
-    let class = admission::validate_new_message(&input.data_class, &input.message)
-        .map_err(str::to_owned)?;
+    admission::validate_luna_message(&input.message).map_err(str::to_owned)?;
     let effort = ReasoningEffort::parse(&input.reasoning_effort).ok_or("reasoning_denied")?;
     let guard = host.enter_native_dialog()?;
     host.idle()?;
@@ -1935,17 +1935,10 @@ async fn send_message_for_origin(
         if !p.history.can_append_request().map_err(code)? {
             return Err("private_store_capacity".into());
         }
-        let pairs = p
+        let turns = p
             .history
-            .eligible_pairs(&input.conversation_id)
-            .map_err(code)?;
-        if pairs
-            .iter()
-            .any(|p| admission::DataClass::parse(&p.data_class).is_none())
-        {
-            return Err("data_admission_denied".into());
-        }
-        let turns = pairs
+            .luna_pairs(&input.conversation_id)
+            .map_err(code)?
             .into_iter()
             .map(|p| (p.prompt, p.answer))
             .collect::<Vec<_>>();
@@ -1968,7 +1961,7 @@ async fn send_message_for_origin(
     let prepared=async {
         admission::validate_context(&admitted.messages).map_err(str::to_owned)?;
         let body=luna::exact_body(&admitted.messages,effort).map_err(|error|error.code().to_owned())?;
-        let metadata=serde_json::json!({"protocolVersion":APP_STATUS_PROTOCOL,"policyVersion":POLICY_VERSION,"requestId":input.request_id,"conversationId":input.conversation_id,"dataClass":class.as_str(),"model":DEFAULT_MODEL,"maximumCompletionTokens":luna::MAX_OUTPUT_TOKENS,"financialAccountAlias":charge_review.account_id(),"estimatedMaximumGbp":charge_review.estimated_maximum_gbp(),"spendingPeriodLondon":charge_review.period(),"priceMeaning":"Local conservative bound for Standard including possible long-context and regional pricing, declared conversion, margin, VAT and fees. Not the final provider charge or card bill.","nativeAuthority":"One exact text request. No attachments, connector data, tools, file or browser authority."}).to_string();
+        let metadata=serde_json::json!({"protocolVersion":APP_STATUS_PROTOCOL,"policyVersion":POLICY_VERSION,"requestId":input.request_id,"conversationId":input.conversation_id,"dataUseRevision":contributor::OPENAI_TERMS_REVISION,"model":DEFAULT_MODEL,"maximumCompletionTokens":luna::MAX_OUTPUT_TOKENS,"financialAccountAlias":charge_review.account_id(),"estimatedMaximumGbp":charge_review.estimated_maximum_gbp(),"spendingPeriodLondon":charge_review.period(),"priceMeaning":"Local conservative bound for Standard including possible long-context and regional pricing, declared conversion, margin, VAT and fees. Not the final provider charge or card bill.","nativeAuthority":"One exact text request. No attachments, connector data, tools, file or browser authority."}).to_string();
         let document=ReviewDocument::disclosure_with_context(body.as_bytes(),&metadata).map_err(|_|"native_review_unavailable".to_owned())?;
         let document=document.with_request_cancellation(admitted.cancellation.clone());
         if !review(&window,document,&guard).await?{return Err("disclosure_denied".into());}
@@ -1977,7 +1970,7 @@ async fn send_message_for_origin(
         let mut state=host.persistent.lock().map_err(|_|"state_unavailable")?;let p=persistent(&mut state)?;
         if !p.contributor.status(now()?).accepted{return Err("contributor_terms_required".into());}
         p.budget.reserve_reviewed(&input.request_id,now()?,&charge_review).map_err(code)?;reserved=true;
-        p.history.begin_request_with_attachments(&input.conversation_id,&input.request_id,&complete_prompt,class.as_str(),now()?,Vec::new()).map_err(code)?;recorded=true;
+        p.history.begin_luna_request(&input.conversation_id,&input.request_id,&complete_prompt,now()?).map_err(code)?;recorded=true;
         let remaining=p.history.remaining_text(&input.conversation_id).map_err(code)?;
         // Reading only the native key occurs after review; a proven unsent
         // failure can release. A durable dispatch intent precedes networking.
@@ -2641,12 +2634,25 @@ mod tests {
         );
     }
     #[test]
-    fn protocol_four_intent_is_closed() {
-        let base = serde_json::json!({"conversationId":"a".repeat(32),"requestId":"b".repeat(32),"modelId":DEFAULT_MODEL,"message":"Synthetic example","dataClass":"synthetic","reasoningEffort":"medium"});
+    fn luna_provider_operations_require_the_separate_qualification_build() {
+        if cfg!(feature = "luna-live-acceptance") {
+            assert_eq!(require_luna_live_build(), Ok(()));
+        } else {
+            assert_eq!(
+                require_luna_live_build(),
+                Err("luna_qualification_required".to_owned())
+            );
+        }
+    }
+
+    #[test]
+    fn luna_chat_intent_is_closed_and_has_no_classification() {
+        let base = serde_json::json!({"conversationId":"a".repeat(32),"requestId":"b".repeat(32),"modelId":DEFAULT_MODEL,"message":"Please improve my weekly planning outline.","reasoningEffort":"medium"});
         assert!(serde_json::from_value::<SendIntent>(base.clone()).is_ok());
         for name in [
             "url",
             "apiKey",
+            "dataClass",
             "approved",
             "projectDisclosure",
             "exactBody",

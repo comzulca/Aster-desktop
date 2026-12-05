@@ -69,7 +69,6 @@ pub(crate) async fn generate_customization(
             request_id: input.request_id,
             model_id: crate::policy::DEFAULT_MODEL.into(),
             message,
-            data_class: input.data_class,
             reasoning_effort: "medium".into(),
             attachment_ids: Vec::new(),
         },

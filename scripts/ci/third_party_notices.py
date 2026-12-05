@@ -431,10 +431,10 @@ def notice_title(metadata: dict[str, Any]) -> str:
     root_id = metadata["resolve"]["root"]
     app = next((package for package in metadata["packages"] if package["id"] == root_id), None)
     version = app.get("version") if app and app["name"] == "aster-desktop" else None
-    # NSIS maps these reviewed numeric build values to Windows 0.2.5.1/0.2.5.2.
+    # NSIS maps these reviewed numeric build values to Windows 0.2.5.1, 0.2.5.2 and 0.2.5.6.
     # This is a notice label, not a change to stable release tag validation.
     if not isinstance(version, str) or (
-        version not in ("0.2.5+1", "0.2.5+2") and not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+        version not in ("0.2.5+1", "0.2.5+2", "0.2.5+6") and not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
     ):
         raise ValueError("Notice title has no valid exact application version")
     return f"Aster {version} — third-party source notices\n\n"
@@ -625,10 +625,10 @@ def self_test() -> None:
             ],
         })
 
-    for version in ("0.2.5", "0.2.5+1", "0.2.5+2", "0.2.6"):
+    for version in ("0.2.5", "0.2.5+1", "0.2.5+2", "0.2.5+6", "0.2.6"):
         if title_for(version) != f"Aster {version} — third-party source notices\n\n":
             raise AssertionError(f"notice title changed the exact Cargo version: {version}")
-    for version in ("0.2.5+3", "0.2.6+1", "0.2.5+01", "0.2.5.1", "0.2.5.2", "0.2.5+1\n", None):
+    for version in ("0.2.5+3", "0.2.5+7", "0.2.6+1", "0.2.5+01", "0.2.5.1", "0.2.5.2", "0.2.5+1\n", None):
         must_fail("unapproved notice version", lambda: title_for(version))
     must_fail("incorrect application identity", lambda: title_for("0.2.5+1", "other-app"))
 

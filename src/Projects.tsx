@@ -1,3 +1,4 @@
+import { ChevronDown } from './ChevronDown';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { Bridge, ProjectSnapshot } from './types';
 
@@ -29,9 +30,9 @@ function checkedSnapshot(value: unknown): ProjectSnapshot {
   return snapshot;
 }
 
-function ProjectGlyph({ symbol }: { symbol: 'plus' | 'chevron' | 'sliders' }) {
-  return <svg aria-hidden="true" width={symbol === 'chevron' ? 14 : 20} height={symbol === 'chevron' ? 14 : 20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-    {symbol === 'plus' ? <path d="M12 3v18M3 12h18"/> : symbol === 'chevron' ? <path d="m6 9 6 6 6-6"/> :
+function ProjectGlyph({ symbol }: { symbol: 'plus' | 'sliders' }) {
+  return <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+    {symbol === 'plus' ? <path d="M12 3v18M3 12h18"/> :
       <><path d="M2 6h9m7 0h4M2 18h3m7 0h10"/><circle cx="14.5" cy="6" r="3"/><circle cx="8.5" cy="18" r="3"/></>}
   </svg>;
 }
@@ -203,7 +204,7 @@ export function Projects({ bridge, ready, disabled, conversationId, children }: 
     <section className="projects-sidebar" aria-label="Projects">
       <div className="projects-heading">
         <button ref={toggle} type="button" className="projects-toggle" aria-expanded={expanded} aria-controls={id}
-          onClick={() => setExpanded(value => !value)} disabled={disabled || pending}>Projects<span className={!expanded ? 'projects-chevron-collapsed' : ''}><ProjectGlyph symbol="chevron"/></span></button>
+          onClick={() => setExpanded(value => !value)} disabled={disabled || pending}>Projects<span className={!expanded ? 'projects-chevron-collapsed' : ''}><ChevronDown/></span></button>
         <button ref={manage} type="button" className="icon-button project-icon" aria-label="Manage project assignment" title="Manage project assignment"
           aria-expanded={panel === 'manage'} disabled={disabled || pending || stale || !snapshot?.projects.length || !bridge.assignConversationProject}
           onClick={() => openPanel('manage')}><ProjectGlyph symbol="sliders"/></button>

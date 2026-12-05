@@ -15,6 +15,9 @@ use std::{
 const PROVIDER: &str = "meta_model_api";
 const MODEL: &str = "muse-spark-1.3-contributor";
 const LUNA_PROVIDER: &str = "openai_responses_api";
+/// v3 snapshots are text-only, Luna-only, and record review provenance instead
+/// of a caller's inherited classification. Older snapshots stay readable.
+const LUNA_REVIEWED_HISTORY_VERSION: u32 = 3;
 const MAX_CONVERSATIONS: usize = 128;
 const MAX_TEXT: usize = 512 * 1024;
 const MAX_ENTRIES: usize = 256;
@@ -64,7 +67,33 @@ pub(crate) struct ConversationSummary {
 pub(crate) struct EligiblePair {
     pub prompt: String,
     pub answer: String,
-    pub data_class: String,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum TurnAdmission {
+    Synthetic,
+    PublicEligible,
+    LunaReviewedText,
+}
+
+impl TurnAdmission {
+    #[cfg(test)]
+    fn historical(class: &str) -> Option<Self> {
+        match class {
+            "synthetic" => Some(Self::Synthetic),
+            "public_eligible" => Some(Self::PublicEligible),
+            _ => None,
+        }
+    }
+
+    fn persisted_tag(self) -> &'static str {
+        match self {
+            Self::Synthetic => "synthetic",
+            Self::PublicEligible => "public_eligible",
+            Self::LunaReviewedText => "luna_reviewed_text",
+        }
+    }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -73,7 +102,10 @@ struct Turn {
     request_id: String,
     user_entry: String,
     assistant_entry: Option<String>,
-    data_class: String,
+    // Keep the serialized key for historical replay; the new value records
+    // native review provenance, not a "public" or "synthetic" declaration.
+    #[serde(rename = "dataClass")]
+    admission: TurnAdmission,
     eligible: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     processed_bindings: Vec<ProcessedBinding>,
@@ -111,6 +143,11 @@ fn decode_record(bytes: &[u8]) -> Result<Record, StoreError> {
     // Typed serde rejects duplicates and unknown fields. Preserve v1's absent
     // attachment-field contract, including an explicitly injected null field.
     let record: Record = serde_json::from_slice(bytes).map_err(|_| StoreError::Corrupt)?;
+    if record.version == LUNA_REVIEWED_HISTORY_VERSION
+        && !matches!(&record.event, Event::Snapshot { .. })
+    {
+        return Err(StoreError::Corrupt);
+    }
     if let Event::Snapshot { conversation } = &record.event {
         if conversation.version != record.version {
             return Err(StoreError::Corrupt);
@@ -155,8 +192,13 @@ fn valid_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
-fn eligible_class(class: &str) -> bool {
-    matches!(class, "synthetic" | "public_eligible")
+fn luna_identity(conversation: &StoredConversation) -> bool {
+    conversation.provider == LUNA_PROVIDER && conversation.model == crate::policy::DEFAULT_MODEL
+}
+
+fn can_use_luna_conversation(conversation: &StoredConversation) -> bool {
+    luna_identity(conversation)
+        && (conversation.version == LUNA_REVIEWED_HISTORY_VERSION || conversation.turns.is_empty())
 }
 
 fn title(prompt: &str) -> String {
@@ -191,7 +233,9 @@ fn index_validated_entries(
     conversation: &StoredConversation,
 ) -> Result<HashMap<&str, &Entry>, StoreError> {
     let display = &conversation.display;
-    if !matches!(conversation.version, 1 | 2)
+    if !matches!(conversation.version, 1 | 2 | LUNA_REVIEWED_HISTORY_VERSION)
+        || (conversation.version == LUNA_REVIEWED_HISTORY_VERSION
+            && (!luna_identity(conversation) || conversation.turns.is_empty()))
         || !matches!(
             (conversation.provider.as_str(), conversation.model.as_str()),
             (PROVIDER, MODEL) | (LUNA_PROVIDER, crate::policy::DEFAULT_MODEL)
@@ -253,7 +297,8 @@ fn index_validated_entries(
     let mut pending_count = 0usize;
     for turn in &conversation.turns {
         if !valid_id(&turn.request_id)
-            || !eligible_class(&turn.data_class)
+            || ((conversation.version == LUNA_REVIEWED_HISTORY_VERSION)
+                != (turn.admission == TurnAdmission::LunaReviewedText))
             || !request_ids.insert(turn.request_id.as_str())
             || !claimed.insert(turn.user_entry.as_str())
         {
@@ -392,7 +437,7 @@ impl History {
             fault: false,
         };
         for (record, bytes) in records {
-            if !matches!(record.version, 1 | 2)
+            if !matches!(record.version, 1 | 2 | LUNA_REVIEWED_HISTORY_VERSION)
                 || record.sequence
                     != history
                         .sequence
@@ -447,6 +492,11 @@ impl History {
                         .is_some_and(|previous| {
                             previous.provider != conversation.provider
                                 || previous.model != conversation.model
+                                || (previous.version == LUNA_REVIEWED_HISTORY_VERSION
+                                    && conversation.version != LUNA_REVIEWED_HISTORY_VERSION)
+                                || (previous.version != LUNA_REVIEWED_HISTORY_VERSION
+                                    && conversation.version == LUNA_REVIEWED_HISTORY_VERSION
+                                    && !previous.turns.is_empty())
                         })
                     || (!self.conversations.contains_key(&conversation.display.id)
                         && self.conversations.len() >= MAX_CONVERSATIONS)
@@ -493,7 +543,7 @@ impl History {
         records.sort_by_key(|(record, _)| record.sequence);
         let mut previous = String::new();
         for (offset, (record, bytes)) in records.into_iter().enumerate() {
-            if !matches!(record.version, 1 | 2)
+            if !matches!(record.version, 1 | 2 | LUNA_REVIEWED_HISTORY_VERSION)
                 || record.sequence != u64::try_from(offset + 1).map_err(|_| StoreError::Capacity)?
                 || record.previous_sha256 != previous
             {
@@ -508,9 +558,14 @@ impl History {
     }
 
     fn persist(&mut self, mut event: Event) -> Result<(), StoreError> {
-        if let Event::Snapshot { conversation } = &mut event {
-            conversation.version = 2;
-        }
+        let record_version = if let Event::Snapshot { conversation } = &mut event {
+            // Preserve v3 provenance on completion and interrupted recovery;
+            // continue emitting v2 for legacy snapshots that need recovery.
+            conversation.version = conversation.version.max(2);
+            conversation.version
+        } else {
+            2
+        };
         self.ensure_current()?;
         match &event {
             Event::Snapshot { conversation } => {
@@ -540,7 +595,7 @@ impl History {
             }
         }
         let record = Record {
-            version: 2,
+            version: record_version,
             sequence: self.sequence.checked_add(1).ok_or(StoreError::Capacity)?,
             previous_sha256: self.previous_sha256.clone(),
             event,
@@ -608,7 +663,7 @@ impl History {
     pub(crate) fn admit_luna(&self, id: &str) -> Result<bool, StoreError> {
         self.ensure_current()?;
         let c = self.conversations.get(id).ok_or(StoreError::Denied)?;
-        Ok(c.provider == LUNA_PROVIDER && c.model == crate::policy::DEFAULT_MODEL)
+        Ok(can_use_luna_conversation(c))
     }
 
     fn create_for(
@@ -669,7 +724,24 @@ impl History {
         self.begin_request_with_attachments(id, request_id, prompt, data_class, now, Vec::new())
     }
 
-    #[allow(clippy::too_many_arguments)] // Bind reviewed processed references to the exact turn.
+    pub(crate) fn begin_luna_request(
+        &mut self,
+        id: &str,
+        request_id: &str,
+        prompt: &str,
+        now: u64,
+    ) -> Result<Conversation, StoreError> {
+        self.begin_request_with_admission(
+            id,
+            request_id,
+            prompt,
+            TurnAdmission::LunaReviewedText,
+            now,
+            Vec::new(),
+        )
+    }
+
+    #[cfg(test)]
     pub(crate) fn begin_request_with_attachments(
         &mut self,
         id: &str,
@@ -679,8 +751,28 @@ impl History {
         now: u64,
         processed_bindings: Vec<ProcessedBinding>,
     ) -> Result<Conversation, StoreError> {
+        let admission = TurnAdmission::historical(data_class).ok_or(StoreError::Denied)?;
+        self.begin_request_with_admission(
+            id,
+            request_id,
+            prompt,
+            admission,
+            now,
+            processed_bindings,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)] // Bind reviewed processed references to the exact turn.
+    fn begin_request_with_admission(
+        &mut self,
+        id: &str,
+        request_id: &str,
+        prompt: &str,
+        admission: TurnAdmission,
+        now: u64,
+        processed_bindings: Vec<ProcessedBinding>,
+    ) -> Result<Conversation, StoreError> {
         if !valid_id(request_id)
-            || !eligible_class(data_class)
             || prompt.trim().is_empty()
             || prompt.len() > 32 * 1024
             || prompt.contains('\0')
@@ -692,6 +784,14 @@ impl History {
             .get(id)
             .ok_or(StoreError::Denied)?
             .clone();
+        if admission == TurnAdmission::LunaReviewedText {
+            if !can_use_luna_conversation(&conversation) || !processed_bindings.is_empty() {
+                return Err(StoreError::Denied);
+            }
+            conversation.version = LUNA_REVIEWED_HISTORY_VERSION;
+        } else if conversation.version == LUNA_REVIEWED_HISTORY_VERSION {
+            return Err(StoreError::Denied);
+        }
         if conversation.pending_request.is_some()
             || conversation
                 .turns
@@ -738,7 +838,7 @@ impl History {
             request_id: request_id.to_owned(),
             user_entry: entry_id,
             assistant_entry: None,
-            data_class: data_class.to_owned(),
+            admission,
             eligible: false,
             processed_bindings,
         });
@@ -800,7 +900,14 @@ impl History {
         Ok(display)
     }
 
-    pub(crate) fn eligible_pairs(&self, id: &str) -> Result<Vec<EligiblePair>, StoreError> {
+    pub(crate) fn luna_pairs(&self, id: &str) -> Result<Vec<EligiblePair>, StoreError> {
+        if !self.admit_luna(id)? {
+            return Err(StoreError::Denied);
+        }
+        self.eligible_pairs(id)
+    }
+
+    fn eligible_pairs(&self, id: &str) -> Result<Vec<EligiblePair>, StoreError> {
         self.ensure_current()?;
         let conversation = self.conversations.get(id).ok_or(StoreError::Denied)?;
         let entries = index_validated_entries(conversation)?;
@@ -814,7 +921,6 @@ impl History {
             pairs.push(EligiblePair {
                 prompt: prompt.content.clone(),
                 answer: answer.content.clone(),
-                data_class: turn.data_class.clone(),
             });
         }
         Ok(pairs)
@@ -855,7 +961,7 @@ impl History {
             }
             for part in [
                 turn.request_id.as_str(),
-                &turn.data_class,
+                turn.admission.persisted_tag(),
                 &prompt.content,
                 &answer.content,
             ] {
@@ -864,7 +970,6 @@ impl History {
             pairs.push(EligiblePair {
                 prompt: prompt.content.clone(),
                 answer: answer.content.clone(),
-                data_class: turn.data_class.clone(),
             });
         }
         Ok((hasher.finalize().into(), pairs))
@@ -902,7 +1007,7 @@ impl History {
             .iter()
             .find(|b| b.metadata == *metadata)
             .ok_or(StoreError::Corrupt)?;
-        Ok((binding.clone(), turn.data_class.clone()))
+        Ok((binding.clone(), turn.admission.persisted_tag().to_owned()))
     }
 
     pub(crate) fn invalidate_continuation(&mut self, now: u64) -> Result<(), StoreError> {
@@ -947,6 +1052,104 @@ mod tests {
         let restored = History::restore(history.store).unwrap();
         assert!(!restored.admit_luna(&legacy.id).unwrap());
         assert!(restored.admit_luna(&modern.id).unwrap());
+    }
+
+    #[test]
+    fn classified_luna_history_stays_visible_but_new_text_has_distinct_provenance() {
+        let mut history = History::memory();
+        let legacy_luna = history.create_luna(1).unwrap().id;
+        history
+            .begin_request(
+                &legacy_luna,
+                "old-1",
+                "Historical input",
+                "public_eligible",
+                2,
+            )
+            .unwrap();
+        history
+            .finish_request(
+                &legacy_luna,
+                "old-1",
+                "Historical answer",
+                EntryState::Completed,
+                true,
+                3,
+            )
+            .unwrap();
+        let prior_display = history.load(&legacy_luna).unwrap();
+
+        let legacy_meta = history.create(4).unwrap().id;
+        let current = history.create_luna(4).unwrap().id;
+        assert_eq!(
+            history.begin_luna_request(&legacy_meta, "new-1", "New request", 5),
+            Err(StoreError::Denied)
+        );
+        assert_eq!(
+            history.begin_luna_request(&legacy_luna, "new-1", "New request", 5),
+            Err(StoreError::Denied)
+        );
+
+        history
+            .begin_luna_request(&current, "new-1", "My weekly planning outline", 5)
+            .unwrap();
+        history
+            .finish_request(
+                &current,
+                "new-1",
+                "One suggestion",
+                EntryState::Completed,
+                true,
+                6,
+            )
+            .unwrap();
+        history
+            .begin_luna_request(&current, "new-2", "My next question", 7)
+            .unwrap();
+        let restored = History::restore(history.store).unwrap();
+
+        assert_eq!(restored.load(&legacy_luna).unwrap(), prior_display);
+        assert!(matches!(
+            restored.luna_pairs(&legacy_luna),
+            Err(StoreError::Denied)
+        ));
+        assert!(matches!(
+            restored.luna_pairs(&legacy_meta),
+            Err(StoreError::Denied)
+        ));
+        let pairs = restored.luna_pairs(&current).unwrap();
+        assert_eq!(pairs.len(), 1);
+        assert_eq!(pairs[0].prompt, "My weekly planning outline");
+        assert_eq!(pairs[0].answer, "One suggestion");
+        let completed = &restored.conversations[&current];
+        assert_eq!(completed.version, LUNA_REVIEWED_HISTORY_VERSION);
+        assert!(completed
+            .turns
+            .iter()
+            .all(|turn| turn.admission == TurnAdmission::LunaReviewedText));
+        assert_eq!(
+            completed.display.entries.last().unwrap().state,
+            EntryState::Interrupted
+        );
+    }
+
+    #[test]
+    fn luna_review_provenance_cannot_be_mixed_with_legacy_classification() {
+        let mut history = History::memory();
+        let current = history.create_luna(1).unwrap().id;
+        history
+            .begin_luna_request(&current, "new-1", "My weekly planning outline", 2)
+            .unwrap();
+        let mut snapshot = history.conversations[&current].clone();
+        snapshot.turns[0].admission = TurnAdmission::Synthetic;
+        assert!(matches!(validate(&snapshot), Err(StoreError::Corrupt)));
+        snapshot.turns[0].admission = TurnAdmission::LunaReviewedText;
+        snapshot.version = 2;
+        assert!(matches!(validate(&snapshot), Err(StoreError::Corrupt)));
+        snapshot.version = LUNA_REVIEWED_HISTORY_VERSION;
+        snapshot.provider = PROVIDER.into();
+        snapshot.model = MODEL.into();
+        assert!(matches!(validate(&snapshot), Err(StoreError::Corrupt)));
     }
 
     #[test]

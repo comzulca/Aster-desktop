@@ -9,7 +9,10 @@ use std::{collections::BTreeMap, path::Path};
 
 #[cfg(test)]
 use crate::contributor_policy::TERMS_REVISION;
-pub(crate) const OPENAI_TERMS_REVISION: &str = "openai-luna-std-2026-12-02";
+const OPENAI_HISTORICAL_TERMS_REVISION: &str = "openai-luna-std-2026-12-02";
+pub(crate) const OPENAI_TERMS_REVISION: &str = "openai-luna-std-2026-12-05";
+const OPENAI_HISTORICAL_TERMS_START: u64 = 1_796_169_600;
+const OPENAI_TERMS_START: u64 = 1_796_428_800;
 
 #[derive(Clone, Copy)]
 enum ConsentProfile {
@@ -30,7 +33,14 @@ impl ConsentProfile {
     fn accepts(self, revision: &str, version: u32, timestamp: u64, _accepted: bool) -> bool {
         match self {
             Self::OpenAiLuna => {
-                revision == OPENAI_TERMS_REVISION && version == 2 && timestamp >= 1_796_169_600
+                version == 2
+                    && match revision {
+                        OPENAI_HISTORICAL_TERMS_REVISION => {
+                            timestamp >= OPENAI_HISTORICAL_TERMS_START
+                        }
+                        OPENAI_TERMS_REVISION => timestamp >= OPENAI_TERMS_START,
+                        _ => false,
+                    }
             }
             #[cfg(test)]
             Self::LegacyMeta => {
@@ -103,14 +113,18 @@ impl Contributor {
             }
         }
         let (mut sequence, mut head, mut accepted, mut time) = (0, String::new(), false, 0);
+        let mut seen_current_openai = false;
         for (_, (r, bytes)) in ordered {
             if !profile.accepts(&r.revision, r.version, r.timestamp, r.accepted)
                 || r.sequence != sequence + 1
                 || r.previous != head
                 || r.timestamp < time
+                || (seen_current_openai && r.revision == OPENAI_HISTORICAL_TERMS_REVISION)
             {
                 return Err(StoreError::Corrupt);
             }
+            seen_current_openai |= matches!(profile, ConsentProfile::OpenAiLuna)
+                && r.revision == OPENAI_TERMS_REVISION;
             sequence += 1;
             head = hash(&bytes);
             accepted = r.accepted && r.revision == profile.revision();
@@ -224,6 +238,102 @@ mod tests {
         assert!(restored.status(now).accepted);
         assert!(restored.set(true, now - 1).is_err());
         assert_eq!(restored.sequence, 2);
+    }
+    fn append_luna_record(
+        store: &mut PrivateStore,
+        sequence: u64,
+        previous: String,
+        revision: &str,
+        accepted: bool,
+        timestamp: u64,
+    ) -> String {
+        let record = Record {
+            version: 2,
+            sequence,
+            previous,
+            revision: revision.into(),
+            accepted,
+            timestamp,
+        };
+        let bytes = serde_json::to_vec(&record).unwrap();
+        store.append(&new_id().unwrap(), &bytes).unwrap();
+        hash(&bytes)
+    }
+
+    #[test]
+    fn old_luna_acceptance_and_revocation_replay_but_cannot_authorize() {
+        let mut store = PrivateStore::memory(Domain::OpenAiTerms);
+        let head = append_luna_record(
+            &mut store,
+            1,
+            String::new(),
+            OPENAI_HISTORICAL_TERMS_REVISION,
+            true,
+            OPENAI_HISTORICAL_TERMS_START,
+        );
+        let old = Contributor::restore_for_profile(store, ConsentProfile::OpenAiLuna).unwrap();
+        assert!(!old.status(OPENAI_TERMS_START).accepted);
+        let mut store = old.store;
+        // A previous build could still have appended old terms after the policy
+        // date if this profile had not yet written any new-policy records.
+        append_luna_record(
+            &mut store,
+            2,
+            head,
+            OPENAI_HISTORICAL_TERMS_REVISION,
+            false,
+            OPENAI_TERMS_START + 1,
+        );
+        let mut restored =
+            Contributor::restore_for_profile(store, ConsentProfile::OpenAiLuna).unwrap();
+        let now = OPENAI_TERMS_START + 2;
+        assert_eq!(restored.sequence, 2);
+        assert_eq!(restored.status(now).terms_revision, OPENAI_TERMS_REVISION);
+        assert!(!restored.status(now).accepted);
+        assert!(restored.set(true, OPENAI_TERMS_START).is_err());
+        restored.set(true, now).unwrap();
+        let mut restored =
+            Contributor::restore_for_profile(restored.store, ConsentProfile::OpenAiLuna).unwrap();
+        assert!(restored.status(now).accepted);
+        restored.set(false, now + 1).unwrap();
+        let restored =
+            Contributor::restore_for_profile(restored.store, ConsentProfile::OpenAiLuna).unwrap();
+        assert!(!restored.status(now + 1).accepted);
+    }
+
+    #[test]
+    fn luna_terms_replay_rejects_unknown_revision_invalid_date_and_regression() {
+        for (revision, timestamp) in [
+            ("unexpected", OPENAI_TERMS_START),
+            (OPENAI_TERMS_REVISION, OPENAI_TERMS_START - 1),
+            (
+                OPENAI_HISTORICAL_TERMS_REVISION,
+                OPENAI_HISTORICAL_TERMS_START - 1,
+            ),
+        ] {
+            let mut store = PrivateStore::memory(Domain::OpenAiTerms);
+            append_luna_record(&mut store, 1, String::new(), revision, true, timestamp);
+            assert!(Contributor::restore_for_profile(store, ConsentProfile::OpenAiLuna).is_err());
+        }
+
+        let mut store = PrivateStore::memory(Domain::OpenAiTerms);
+        let head = append_luna_record(
+            &mut store,
+            1,
+            String::new(),
+            OPENAI_TERMS_REVISION,
+            true,
+            OPENAI_TERMS_START,
+        );
+        append_luna_record(
+            &mut store,
+            2,
+            head,
+            OPENAI_HISTORICAL_TERMS_REVISION,
+            true,
+            OPENAI_TERMS_START,
+        );
+        assert!(Contributor::restore_for_profile(store, ConsentProfile::OpenAiLuna).is_err());
     }
     #[test]
     fn unknown_revision_or_out_of_window_legacy_record_denies_replay() {

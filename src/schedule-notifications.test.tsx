@@ -125,7 +125,7 @@ it('shows a due-count without exposing task text and prepares a draft only on re
   await userEvent.click(button('Prepare chat draft for Read the figures'));
   const composer = screen.getByLabelText('Message for Aster') as HTMLTextAreaElement;
   expect(composer.value).toBe(dueTask.plan.details);
-  expect(button('Send message').disabled).toBe(true);
+  expect(screen.getByText(/then choose Send separately/)).toBeTruthy();
   expect(host.bridge.createConversation).not.toHaveBeenCalled();
   expect(host.bridge.sendMessage).not.toHaveBeenCalled();
   expect(host.update).not.toHaveBeenCalled();

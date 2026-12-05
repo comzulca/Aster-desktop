@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
-import { baseline, fakeBridge, saved, selectClassification } from './test-fixtures';
+import { baseline, fakeBridge, saved } from './test-fixtures';
 import type { BlenderResult, CustomizationSnapshot, GitHubStatus } from './types';
 import { emptyProfile } from './personalization-ui';
 // Vitest deliberately stubs CSS imports in this headless configuration.
@@ -105,10 +105,10 @@ describe('owner-reference local workspace conformance (T-084/T-088/T-089)', () =
     expect(selectionGuard).toBeGreaterThanOrEqual(0); expect(selectionGuard).toBeLessThan(selection.indexOf('selection?.toString()'));
     expect(selection.slice(selectionGuard, selection.indexOf('selection?.toString()'))).toContain("editTarget.current = null; copiedSelection.current = ''; return;");
   });
-  it('opens a separate full-page workspace and preserves the chat, draft, classification and exact temporary attachment IDs', async () => {
+  it('opens a separate full-page workspace and preserves the chat, draft and exact temporary attachment IDs', async () => {
     const fake = fixture(); render(<App bridge={fake.bridge}/>); await screen.findByText('Reply for main_chat');
     fireEvent.change(screen.getByRole('textbox', { name: 'Message for Aster' }), { target: { value: 'SYNTHETIC_MAIN_DRAFT' } });
-    await userEvent.click(screen.getByRole('button', { name: 'Add attachments' })); await screen.findByText('Synthetic retained.txt'); await selectClassification('synthetic');
+    await userEvent.click(screen.getByRole('button', { name: 'Add attachments' })); await screen.findByText('Synthetic retained.txt');
     await openWorkspace();
     const workspace = screen.getByRole('main', { name: 'Addons workspace' });
     expect(workspace.className).toBe('customize-workspace'); expect(screen.queryByRole('dialog')).toBeNull();
@@ -124,12 +124,12 @@ describe('owner-reference local workspace conformance (T-084/T-088/T-089)', () =
     expect(screen.getByDisplayValue('SYNTHETIC_MAIN_DRAFT')).toBeTruthy(); expect(screen.getByText('Synthetic retained.txt')).toBeTruthy(); expect(screen.getByText('Reply for main_chat')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Send message' }) as HTMLButtonElement).disabled).toBe(false);
     await userEvent.click(screen.getByRole('button', { name: 'Send message' }));
-    expect(fake.bridge.sendMessage).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'main_chat', message: 'SYNTHETIC_MAIN_DRAFT', dataClass: 'synthetic', attachmentIds: ['a'.repeat(32)] }));
+    expect(fake.bridge.sendMessage).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'main_chat', message: 'SYNTHETIC_MAIN_DRAFT', attachmentIds: ['a'.repeat(32)] }));
   });
   it('denies hidden chat callbacks and shortcuts, while search/category navigation shows only real entries', async () => {
     const fake = fixture(); render(<App bridge={fake.bridge}/>); await screen.findByText('Reply for main_chat');
     const mainInput = screen.getByRole('textbox', { name: 'Message for Aster' });
-    fireEvent.change(mainInput, { target: { value: 'SYNTHETIC_HIDDEN_DRAFT' } }); await selectClassification('synthetic');
+    fireEvent.change(mainInput, { target: { value: 'SYNTHETIC_HIDDEN_DRAFT' } });
     await openWorkspace();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Return to chat' })));
     fireEvent.keyDown(mainInput, { key: 'Enter' });

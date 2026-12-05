@@ -1,4 +1,4 @@
-//! Versioned local Contributor data admission, not a universal DLP claim.
+//! Local text admission, not a universal DLP claim.
 //! No remote classifier and no human confirmation may override a denial.
 
 use crate::policy::{ChatMessage, MAX_MESSAGE_BYTES};
@@ -17,13 +17,6 @@ impl DataClass {
             "synthetic" => Some(Self::Synthetic),
             "public_eligible" => Some(Self::PublicEligible),
             _ => None,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Synthetic => "synthetic",
-            Self::PublicEligible => "public_eligible",
         }
     }
 }
@@ -85,10 +78,17 @@ pub fn admissible_text(text: &str) -> bool {
 
 pub fn validate_new_message(class: &str, text: &str) -> Result<DataClass, &'static str> {
     let class = DataClass::parse(class).ok_or("data_class_denied")?;
+    validate_luna_message(text)?;
+    Ok(class)
+}
+
+/// The current chat contract carries only the text, not a caller's assertion
+/// that it is public. The native terms and exact send review still apply.
+pub fn validate_luna_message(text: &str) -> Result<(), &'static str> {
     if text.trim().is_empty() || text.len() > MAX_MESSAGE_BYTES || !admissible_text(text) {
         return Err("data_admission_denied");
     }
-    Ok(class)
+    Ok(())
 }
 
 pub fn validate_context(messages: &[ChatMessage]) -> Result<(), &'static str> {
@@ -130,6 +130,25 @@ mod tests {
                 assert!(validate_new_message(class, text).is_err());
             }
         }
+    }
+
+    #[test]
+    fn luna_text_needs_no_classification_but_keeps_local_bounds() {
+        assert!(validate_luna_message("Please suggest a clearer weekly planning format.").is_ok());
+        for text in [
+            "  ",
+            "password=not-a-real-password",
+            "support@example.invalid",
+            "CONFIDENTIAL: fixture",
+        ] {
+            assert_eq!(validate_luna_message(text), Err("data_admission_denied"));
+        }
+        let exact = "é".repeat(MAX_MESSAGE_BYTES / 2);
+        assert!(validate_luna_message(&exact).is_ok());
+        assert_eq!(
+            validate_luna_message(&(exact + "x")),
+            Err("data_admission_denied")
+        );
     }
 
     #[test]

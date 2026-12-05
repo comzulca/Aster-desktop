@@ -43,7 +43,7 @@ describe('closed Meta/persistence IPC envelope (T-055)', () => {
   it('uses one input DTO with no authorisation or renderer transcript', async () => {
     (window as typeof window & { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__ = {};
     const { invoke } = await import('@tauri-apps/api/core'); const { nativeBridge } = await import('./bridge');
-    const input = { conversationId: 'c', requestId: 'req_1', modelId: DEFAULT_MODEL, message: 'Synthetic example', dataClass: 'synthetic' as const, reasoningEffort: 'medium' as const, attachmentIds: [] };
+    const input = { conversationId: 'c', requestId: 'req_1', modelId: DEFAULT_MODEL, message: 'Synthetic example', reasoningEffort: 'medium' as const, attachmentIds: [] };
     await nativeBridge.sendMessage(input); expect(invoke).toHaveBeenLastCalledWith('send_message', { input });
     await nativeBridge.loadConversation({ conversationId: 'c' }); expect(invoke).toHaveBeenLastCalledWith('load_conversation', { input: { conversationId: 'c' } });
     await nativeBridge.deleteConversation({ conversationId: 'c' }); expect(invoke).toHaveBeenLastCalledWith('delete_conversation', { input: { conversationId: 'c' } });
@@ -99,7 +99,7 @@ describe('closed Meta/persistence IPC envelope (T-055)', () => {
   });
   it('fails closed when the native host is absent', async () => {
     const { nativeBridge } = await import('./bridge');
-    await expect(nativeBridge.sendMessage({ conversationId: 'c', requestId: 'r', modelId: DEFAULT_MODEL, message: 'Hi', dataClass: 'synthetic', reasoningEffort: 'medium' })).rejects.toThrow('host_unavailable');
+    await expect(nativeBridge.sendMessage({ conversationId: 'c', requestId: 'r', modelId: DEFAULT_MODEL, message: 'Hi', reasoningEffort: 'medium' })).rejects.toThrow('host_unavailable');
     await expect(nativeBridge.createConversation()).rejects.toThrow('host_unavailable');
     await expect(nativeBridge.windowAction!({ action: 'close' })).rejects.toThrow('host_unavailable');
     await expect(nativeBridge.subscribeClose!(() => {})).rejects.toThrow('host_unavailable');

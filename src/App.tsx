@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { nativeBridge } from './bridge';
 import { Projects } from './Projects';
+import { ChevronDown } from './ChevronDown';
 import { BuildIdentity } from './BuildIdentity';
 import { ReleaseCheckStatus } from './ReleaseCheckStatus';
 import { UsageStatus } from './UsageStatus';
 import { formatGbp, parseGbp, monthlyCapPence, percentBasisPoints, DEFAULT_FIRST_REMAINING_BPS, DEFAULT_SECOND_REMAINING_BPS, DEFAULT_UK_VAT_BPS, MAX_CONVERSATION_BYTES, MAX_MESSAGE_BYTES, MODEL_LABEL, REASONING_EFFORTS, utf8Bytes, validAttachmentSummaries, validConversation, validDeleteReceipt, validMessage, validStatus, validStreamEvent, validSummaries } from './policy';
-import { DEFAULT_MODEL, type AppStatus, type AttachmentSummary, type Bridge, type BudgetIntent, type MonthlyBudgetIntent, type Conversation, type ConversationEntry, type ConversationSummary, type DataClass, type GenerationBinding, type GenerationFinished, type ReasoningEffort, type RendererTracePhase, type WindowAction } from './types';
+import { DEFAULT_MODEL, type AppStatus, type AttachmentSummary, type Bridge, type BudgetIntent, type MonthlyBudgetIntent, type Conversation, type ConversationEntry, type ConversationSummary, type GenerationBinding, type GenerationFinished, type ReasoningEffort, type RendererTracePhase, type WindowAction } from './types';
 import wordmark from './assets/aster-wordmark-v0255.webp';
 import orbitWallpaper from './assets/aster-orbit-v0255.webp';
 import { DraftMemory, editSelection, findMatches, helpTitles, menuGroups, shortcutAction, type HelpPage, type LocalAction, type MenuName } from './local-ui';
@@ -34,14 +35,14 @@ const availabilityText: Record<AppStatus['availability'], string> = {
   unsupported: 'The native Windows host is unavailable.',
 };
 const credentialText: Record<AppStatus['credentialValidation'], string> = {
-  missing: 'Configure and validate a OpenAI API key in Settings before starting a conversation.',
+  missing: 'Configure and validate an OpenAI API key in Settings before starting a conversation.',
   unverified: 'Validate the configured OpenAI API key in Settings before starting a conversation.',
   valid: 'Authentication verified for the configured key; billing and capacity are separate.',
   invalid: 'OpenAI did not accept this key. Replace it in Settings before starting a conversation.',
   unavailable: 'Key validation is unavailable. Review Settings; no key has been labelled invalid.',
 };
 const errorText: Record<string, string> = {
-  invalid_input: 'The request is invalid. Check the message and its classification.',
+  invalid_input: 'The request is invalid. Check the message and its settings.',
   prohibited_content: 'This content cannot be sent under the provider policy.',
   data_denied: 'This content cannot be sent under the provider policy.',
   admission_denied: 'The content was not admitted. Nothing was retried.',
@@ -81,7 +82,7 @@ const errorText: Record<string, string> = {
   state_unavailable: 'The native request state is unavailable. Sending is blocked; saved records are not reset.',
   clock_unavailable: 'The host cannot validate the current time. Check the Windows date and time; financial records will not be reset.',
   luna_qualification_required: 'Live GPT-6 Luna access is disabled in this engineering build.',
-  legacy_conversation_read_only: 'This older Meta conversation is local-only. Open a new conversation for GPT-6 Luna.',
+  legacy_conversation_read_only: 'This earlier conversation is local-only. Start a new chat for GPT-6 Luna.',
   generation_unavailable: 'Model-assisted package generation is disabled in this build.',
   model_denied: 'This model is not supported. Only GPT-6 Luna is admitted.',
   reasoning_denied: 'Choose Minimal, Low, Medium, High or Extra high reasoning. Other levels are not admitted.',
@@ -89,7 +90,7 @@ const errorText: Record<string, string> = {
   contributor_terms_required: 'Review the current OpenAI data use and account eligibility in Settings before sending.',
   aster_version_expired: availabilityText.version_expired,
   contributor_policy_expired: 'The Windows date is outside the supported provider policy window. Check the local clock.',
-  data_class_denied: 'Classify the complete message and attachments as synthetic or eligible public content. Other classifications are not admitted.',
+  data_class_denied: 'The request uses an unsupported content label. Reopen Aster and try a new chat.',
   data_admission_denied: 'The message or prior conversation failed provider data admission. Remove prohibited content or start a new eligible conversation; confirmation cannot override this denial.',
   budget_attention_required: 'The spending policy needs attention. Check Settings for expiry, pending charges, capacity or reconciliation; no financial record was reset.',
   disclosure_denied: 'The native disclosure review was declined. Nothing was sent.',
@@ -120,6 +121,7 @@ const errorText: Record<string, string> = {
   meta_billing_unavailable: 'OpenAI billing is unavailable for this account. Check the account separately; any pending charge remains reserved.',
   meta_access_denied: 'OpenAI denied access. Check the account, territory and direct-API eligibility; no alternative model was selected.',
   meta_model_unavailable: 'OpenAI did not make GPT-6 Luna available to this account. No fallback or retry occurred.',
+  openai_spend_limit_exceeded: 'OpenAI blocked the request at a configured spending limit. No automatic retry occurred. Review your OpenAI spending limits and any pending charge in Settings.',
   meta_rate_limited: 'OpenAI rate-limited the request. No automatic retry occurred; check any pending charge in Settings.',
   meta_unavailable: 'OpenAI is temporarily unavailable. No automatic retry occurred; uncertain spending remains reserved.',
   network_error: 'The network request failed. The response may be incomplete; check pending spending before trying again.',
@@ -155,12 +157,7 @@ function Icon({ name, size = 20 }: { name: 'settings' | 'send' | 'stop' | 'close
   };
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
 }
-function UnionJack() {
-  return <svg aria-hidden="true" width="32" height="20" viewBox="0 0 60 36"><defs><clipPath id="flag-boundary"><rect width="60" height="36"/></clipPath></defs><g clipPath="url(#flag-boundary)"><rect width="60" height="36" fill="#012169"/><path d="m0 0 60 36m0-36L0 36" stroke="#fff" strokeWidth="8"/><path d="m0 0 60 36m0-36L0 36" stroke="#c8102e" strokeWidth="3"/><path d="M30 0v36M0 18h60" stroke="#fff" strokeWidth="12"/><path d="M30 0v36M0 18h60" stroke="#c8102e" strokeWidth="7"/></g></svg>;
-}
-
 const effortLabel = (effort: ReasoningEffort) => effort === 'xhigh' ? 'Extra high' : effort[0].toUpperCase() + effort.slice(1);
-const classLabel = (classification: DataClass | '') => classification === 'synthetic' ? 'Synthetic' : classification === 'public_eligible' ? 'Eligible public' : 'Not classified';
 function localDateTime(unix: number | null | undefined): string | undefined {
   if (unix == null) return undefined;
   const date = new Date(unix * 1000);
@@ -171,80 +168,58 @@ function displayLocalTime(unix: number): string {
   return new Date(unix * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-// One presentation popup, two independent policy values. This never approves
-// a disclosure and never changes classification when an effort is selected.
-function EffortControl({ effort, classification, disabled, onEffort, onClassify }: {
-  effort: ReasoningEffort; classification: DataClass | ''; disabled: boolean;
-  onEffort(value: ReasoningEffort): void; onClassify(value: DataClass): void;
+// This popup selects reasoning effort only; it never authorizes a send.
+function EffortControl({ effort, disabled, onEffort }: {
+  effort: ReasoningEffort; disabled: boolean; onEffort(value: ReasoningEffort): void;
 }) {
   const [open, setOpen] = useState(false);
-  const [child, setChild] = useState(false);
   const region = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const classify = useRef<HTMLButtonElement>(null);
-  const focusAfterRender = useRef<'first' | 'last' | 'selected' | 'child' | 'classify' | null>(null);
+  const focusAfterRender = useRef<'first' | 'last' | 'selected' | null>(null);
   const identifier = useId();
   function dismiss(returnFocus = false) {
-    setOpen(false); setChild(false); focusAfterRender.current = null;
+    setOpen(false); focusAfterRender.current = null;
     if (returnFocus && !disabled) trigger.current?.focus();
   }
   function reveal(focus: 'first' | 'last' | 'selected' = 'selected') {
     if (disabled) return;
-    focusAfterRender.current = focus; setOpen(true); setChild(false);
-  }
-  function revealChild() {
-    if (disabled) return;
-    focusAfterRender.current = 'child'; setChild(true);
+    focusAfterRender.current = focus; setOpen(true);
   }
   useEffect(() => {
-    if (disabled) { setOpen(false); setChild(false); focusAfterRender.current = null; }
+    if (disabled) { setOpen(false); focusAfterRender.current = null; }
   }, [disabled]);
   useEffect(() => {
     const pending = focusAfterRender.current; focusAfterRender.current = null;
     if (!open || disabled || !pending) return;
-    if (pending === 'classify') { classify.current?.focus(); return; }
-    const items = [...(region.current?.querySelectorAll<HTMLButtonElement>(pending === 'child' ? '[data-class-item]' : '[data-effort-item]') ?? [])];
+    const items = [...(region.current?.querySelectorAll<HTMLButtonElement>('[data-effort-item]') ?? [])];
     (pending === 'last' ? items.at(-1) : pending === 'selected' ? items.find(item => item.getAttribute('aria-checked') === 'true') ?? items[0] : items[0])?.focus();
-  }, [open, child, disabled]);
+  }, [open, disabled]);
   useEffect(() => {
     if (!open) return;
-    function outside(event: MouseEvent) { if (!region.current?.contains(event.target as Node)) { setOpen(false); setChild(false); } }
+    function outside(event: MouseEvent) { if (!region.current?.contains(event.target as Node)) { setOpen(false); } }
     window.addEventListener('mousedown', outside);
     return () => window.removeEventListener('mousedown', outside);
   }, [open]);
-  function keys(event: KeyboardEvent<HTMLElement>, inChild: boolean) {
+  function keys(event: KeyboardEvent<HTMLElement>) {
     if (disabled) { event.preventDefault(); dismiss(); return; }
-    if (event.key === 'Tab') { dismiss(); return; }
-    if (event.key === 'Escape') {
-      event.preventDefault(); event.stopPropagation();
-      if (inChild) { focusAfterRender.current = 'classify'; setChild(false); } else dismiss(true);
-      return;
-    }
-    if (inChild && event.key === 'ArrowLeft') { event.preventDefault(); event.stopPropagation(); focusAfterRender.current = 'classify'; setChild(false); return; }
-    if (!inChild && event.key === 'ArrowRight' && document.activeElement === classify.current) { event.preventDefault(); revealChild(); return; }
+    if (event.key === 'Tab') { dismiss(true); return; }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); dismiss(true); return; }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault(); event.stopPropagation();
-    const items = [...(region.current?.querySelectorAll<HTMLButtonElement>(inChild ? '[data-class-item]' : '[data-effort-item]') ?? [])];
+    const items = [...(region.current?.querySelectorAll<HTMLButtonElement>('[data-effort-item]') ?? [])];
     const index = items.indexOf(document.activeElement as HTMLButtonElement);
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
     items[next]?.focus(); items[next]?.scrollIntoView?.({ block: 'nearest' });
   }
   return <div className="effort-control" ref={region}>
-    <button ref={trigger} className="effort-trigger" aria-label="Reasoning effort" aria-describedby={`${identifier}-classification`} aria-haspopup="menu" aria-expanded={open} aria-controls={`${identifier}-effort`} disabled={disabled}
+    <button ref={trigger} className="effort-trigger" aria-label="Reasoning effort" aria-description={effortLabel(effort)} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? identifier : undefined} disabled={disabled}
       onClick={() => open ? dismiss(true) : reveal()} onKeyDown={event => {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); reveal(event.key === 'ArrowDown' ? 'first' : 'last'); }
         else if (event.key === 'Escape' && open) { event.preventDefault(); dismiss(true); }
-      }}><span>{effortLabel(effort)}</span><span aria-hidden="true">⌄</span></button>
-    <span id={`${identifier}-classification`} className="visually-hidden" aria-label="Content classification" role="status">{classLabel(classification)}</span>
-    {open && <div className="effort-popup-shell"><div className="effort-popup" id={`${identifier}-effort`} role="menu" aria-label="Reasoning effort options" onKeyDown={event => keys(event, false)}>
-      {REASONING_EFFORTS.map(value => <button key={value} type="button" data-effort-item role="menuitemradio" aria-checked={effort === value} disabled={disabled} onClick={() => { if (!disabled) { onEffort(value); dismiss(true); } }}><span>{effortLabel(value)}</span></button>)}
-      <div className="menu-separator" role="separator"/>
-      <button ref={classify} data-effort-item type="button" role="menuitem" aria-label="Classify content" aria-haspopup="menu" aria-expanded={child} aria-controls={`${identifier}-classification-menu`} disabled={disabled} onClick={revealChild}><span>Classify content</span><span aria-hidden="true">›</span></button>
-    </div>
-      {child && <div className="classification-popup" id={`${identifier}-classification-menu`} role="menu" aria-label="Content classification options" onKeyDown={event => { event.stopPropagation(); keys(event, true); }}>
-        {(['synthetic', 'public_eligible'] as const).map(value => <button key={value} type="button" data-class-item role="menuitemradio" aria-checked={classification === value} disabled={disabled} onClick={() => { if (!disabled) { onClassify(value); dismiss(true); } }}><span>{classLabel(value)}</span></button>)}
-      </div>}
-    </div>}
+      }}><span>{effortLabel(effort)}</span><ChevronDown/></button>
+    {open && <div className="effort-popup-shell"><div className="effort-popup" id={identifier} role="menu" aria-label="Reasoning effort options" onKeyDown={keys}>
+      {REASONING_EFFORTS.map(value => <button key={value} type="button" data-effort-item role="menuitemradio" aria-checked={effort === value} disabled={disabled} tabIndex={-1} onClick={() => { if (!disabled) { onEffort(value); dismiss(true); } }}><span>{effortLabel(value)}</span></button>)}
+    </div></div>}
   </div>;
 }
 
@@ -255,7 +230,6 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [entries, setEntries] = useState<DisplayEntry[]>([]);
   const [draft, setDraft] = useState('');
-  const [dataClass, setDataClass] = useState<DataClass | ''>('');
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium');
   const [attachments, setAttachments] = useState<AttachmentSummary[]>([]);
   const attachmentState = useRef<{ conversationId: string | null; items: AttachmentSummary[] }>({ conversationId: null, items: [] });
@@ -338,7 +312,6 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
 
   function draftKey() { return conversationRef.current ?? '$unsaved'; }
   function displayDraft(value: string) {
-    if (value !== draftValue.current) setDataClass('');
     draftValue.current = value;
     setDraft(value);
   }
@@ -376,7 +349,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
     conversationRef.current = value?.id ?? null;
     setConversation(value); setEntries(value?.entries ?? []);
     const restored = drafts.current.read(value?.id ?? '$unsaved'); draftValue.current = restored;
-    setDraft(restored); setDataClass(''); setNotice(null); setFind('');
+    setDraft(restored); setNotice(null); setFind('');
   }
   async function refreshStatus() {
     const value: unknown = await bridge.getStatus();
@@ -834,13 +807,12 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
       const previous = attachmentState.current;
       // Keep existing rows while Windows selects additions. The host returns
       // the complete validated union, including on cancellation.
-      setDataClass('');
       const selected: unknown = await bridge.selectAttachments({ conversationId });
       if (!validAttachmentSummaries(selected) || conversationRef.current !== conversationId || attachmentState.current !== previous) throw new Error('attachment_invalid');
       // The native receipt describes the complete current batch, not a
       // renderer-created merge or a grant copied from a different chat.
       attachmentState.current = { conversationId, items: selected };
-      setAttachments(selected); setDataClass('');
+      setAttachments(selected);
     } catch (error) {
       const code = typeof error === 'string' ? error : error instanceof Error ? error.message : '';
       const atomicRejection = ['attachment_capacity', 'attachment_convert_to_pdf', 'attachment_denied', 'attachment_conflict', 'attachment_unavailable'].includes(code);
@@ -859,7 +831,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
       if (!receipt.removed) throw new Error('attachment_expired');
       if (attachmentState.current !== current || conversationRef.current !== current.conversationId) return;
       const items = current.items.filter(item => item.id !== id);
-      attachmentState.current = { conversationId: current.conversationId, items }; setAttachments(items); setDataClass('');
+      attachmentState.current = { conversationId: current.conversationId, items }; setAttachments(items);
     } catch (error) { discardAttachments(); setNotice(safeError(error, 'The attachment removal could not be confirmed. Temporary identifiers were discarded; your draft and saved history are unchanged.')); }
     finally { markBusy(false); if (!dialogStateRef.current) draftRef.current?.focus(); }
   }
@@ -880,10 +852,10 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
   }
   async function send() {
     const currentStatus = statusRef.current;
-    if (workspaceRef.current !== 'chat' || dialogStateRef.current || dictating.current || isLocked() || !currentStatus || currentStatus.credentialValidation !== 'valid' || currentStatus.availability !== 'ready' || !validMessage(draft) || !dataClass || !['synthetic', 'public_eligible'].includes(dataClass) || !REASONING_EFFORTS.includes(reasoningEffort)) return;
+    if (workspaceRef.current !== 'chat' || dialogStateRef.current || dictating.current || isLocked() || !currentStatus || currentStatus.credentialValidation !== 'valid' || currentStatus.availability !== 'ready' || !validMessage(draft) || !REASONING_EFFORTS.includes(reasoningEffort)) return;
     const message = draft;
-    const classification = dataClass;
     const selectedAttachments = attachmentState.current;
+    if (selectedAttachments.items.length && (!currentStatus.capabilities.attachmentImport || selectedAttachments.conversationId !== conversationRef.current)) return;
     const attachmentIds = attachmentState.current.conversationId === conversationRef.current ? attachmentState.current.items.map(item => item.id) : [];
     markBusy(true); setNotice(null);
     let id = conversationRef.current;
@@ -900,7 +872,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
       activeRef.current = requestId; setActiveRequest(requestId); terminal.current.delete(requestId);
       setEntries(current => [...current, { id: uuid(), role: 'user', content: message, requestId, state: 'completed' }, { id: uuid(), role: 'assistant', content: '', requestId, state: 'streaming' }]);
       changeDraft(''); drafts.current.forget(draftKey());
-      const response = await bridge.sendMessage({ conversationId: id, requestId, modelId: DEFAULT_MODEL, message, dataClass: classification, reasoningEffort, attachmentIds });
+      const response = await bridge.sendMessage({ conversationId: id, requestId, modelId: DEFAULT_MODEL, message, reasoningEffort, attachmentIds });
       if (response.requestId !== requestId || response.accepted !== true) throw new Error('request_denied');
       if (attachmentState.current === selectedAttachments) discardAttachments(false);
     } catch (error) {
@@ -909,7 +881,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
       // A declined native review has no saved intent. Keep the exact unsent
       // draft, but never replace a newer draft after a terminal-winning race.
       if (conversationRef.current === id && (!issuedRequestId || activeRef.current === issuedRequestId)) {
-        changeDraft(message); setDataClass(classification);
+        changeDraft(message);
       }
       const requestId = activeRef.current;
       if (requestId) {
@@ -963,7 +935,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
     displayDraft(text);
     dialogStateRef.current = null;
     setDialog(null);
-    setNotice('Review and classify the scheduled task draft before sending.');
+    setNotice('Review the scheduled task draft, then choose Send separately if appropriate.');
     requestAnimationFrame(() => draftRef.current?.focus());
   }
   function dialogKeys(event: KeyboardEvent<HTMLElement>) {
@@ -1194,7 +1166,7 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
   }
 
   const versionExpired = status?.availability === 'version_expired';
-  const canSend = workspace === 'chat' && !locked && !speechActive && status?.credentialValidation === 'valid' && status.availability === 'ready' && validMessage(draft) && ['synthetic', 'public_eligible'].includes(dataClass) && REASONING_EFFORTS.includes(reasoningEffort) && (!attachments.length || Boolean(status.capabilities.attachmentImport && attachmentState.current.conversationId === conversation?.id));
+  const canSend = workspace === 'chat' && !locked && !speechActive && status?.credentialValidation === 'valid' && status.availability === 'ready' && validMessage(draft) && REASONING_EFFORTS.includes(reasoningEffort) && (!attachments.length || Boolean(status.capabilities.attachmentImport && attachmentState.current.conversationId === conversation?.id));
   const filteredSummaries = summaries.filter(item => item.title.toLocaleLowerCase('en-GB').includes(search.toLocaleLowerCase('en-GB')));
   const bytes = utf8Bytes(draft);
   const availability = hostState === 'checking' ? 'Checking the native host…' : hostState === 'unavailable' ? 'Native host unavailable or incompatible.' : status ? availabilityText[status.availability] : 'Unavailable';
@@ -1211,7 +1183,6 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
       : locked ? 'Finish the current operation before sending.'
       : !draft.trim() ? 'Write a message to enable Send.'
       : !validMessage(draft) ? 'Use a valid message within the 32,768-byte limit before sending.'
-      : !dataClass ? 'Classify the complete draft before sending.'
       : !canSend ? 'The selected attachments or request settings need attention before sending.'
       : 'Message ready. Send opens a separate Windows disclosure review.'
     : null;
@@ -1235,7 +1206,6 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
         </div>)}
       </div>
       <div className="caption-drag-region" aria-hidden="true" onMouseDown={event => { if (event.button === 0 && event.detail === 1 && !dialogStateRef.current) void windowAction('start_dragging'); }} onDoubleClick={() => { if (!dialogStateRef.current) void windowAction('toggle_maximise'); }}/>
-      <span className="language-indicator" role="img" aria-label="English (United Kingdom)" title="English (United Kingdom)"><UnionJack/></span>
       <div className="caption-controls"><button aria-label="Minimise window" disabled={locked || !bridge.windowAction || Boolean(dialog) || customizationBlocked} onClick={() => void windowAction('minimise')}><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12"><path d="M1 6h10" stroke="currentColor"/></svg></button><button aria-label={windowState.maximised ? 'Restore window' : 'Maximise window'} disabled={locked || !bridge.windowAction || Boolean(dialog) || customizationBlocked} onClick={() => void windowAction('toggle_maximise')}><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">{windowState.maximised ? <path d="M3 1h8v8M1 3h8v8H1z" fill="none" stroke="currentColor"/> : <rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke="currentColor"/>}</svg></button><button className="caption-close" aria-label="Close Aster" disabled={locked || !bridge.windowAction || Boolean(dialog) || customizationBlocked} onClick={requestQuit}><Icon name="close" size={14}/></button></div>
       <span className="visually-hidden" aria-label="Interface zoom">{zoom}%</span>
     </header>
@@ -1288,26 +1258,21 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
         {!dialog && !status?.budget.limitReached && status?.budget.warningLevel === 1 && monthlyPolicy && <p className="notice" role="alert">First spending warning: at least {(10_000 - monthlyPolicy.firstRemainingBps) / 100}% of the monthly limit has been used.</p>}
         {!dialog && !status?.budget.limitReached && status?.budget.warningLevel === 2 && monthlyPolicy && <p className="notice" role="alert">Second spending warning: at least {(10_000 - monthlyPolicy.secondRemainingBps) / 100}% of the monthly limit has been used.</p>}
         {!dialog && notice && <div className="notice" role="status"><span>{notice}</span><button className="icon-button" aria-label="Dismiss notice" onClick={() => setNotice(null)}><Icon name="close" size={16}/></button></div>}
-        <div className="composer"><label className="visually-hidden" htmlFor="message-input">Message for Aster</label><textarea ref={draftRef} id="message-input" placeholder="Ask Aster" value={draft} onChange={event => changeDraft(event.target.value)} disabled={locked || Boolean(dialog)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} rows={2} aria-describedby="composer-guidance message-limit"/>
-          {Boolean(attachments.length) && <ul className="attachment-list" aria-label="Temporary attachments">{attachments.map(item => <li key={item.id}><span className="attachment-label">{item.label}</span><span className="attachment-details">{item.kind === 'pdf' ? `${item.pageCount} ${item.pageCount === 1 ? 'page' : 'pages'}` : item.kind === 'image' ? 'Image' : 'Text'} · {item.processedBytes.toLocaleString('en-GB')} bytes</span><button className="icon-button" aria-label={`Remove attachment ${item.label}`} disabled={locked || Boolean(dialog)} onClick={() => void removeAttachment(item.id)}><Icon name="close" size={14}/></button></li>)}</ul>}
-          <div className="composer-controls"><button className="attachment-button" aria-label="Add attachments" disabled={!canImport} title={status?.capabilities.attachmentImport ? 'Add eligible public or synthetic files in Windows. Previous selections are retained, including when you cancel. The combined batch is limited to four files and the original five-minute lifetime. Convert DOCX, XLSX or PPTX to a complete PDF externally first.' : 'Attachment import is unavailable in this host.'} onClick={() => void addAttachments()}><Icon name="plus" size={22}/></button><span className="fixed-model">{MODEL_LABEL}</span><div className="composer-options"><EffortControl effort={reasoningEffort} classification={dataClass} disabled={locked || Boolean(dialog)} onEffort={setReasoningEffort} onClassify={setDataClass}/>
-            <SpeechControl draftId={conversation?.id ?? null} bridge={bridge} disabled={workspace !== 'chat' || hostState !== 'ready' || locked || Boolean(dialog)}
-              phase={speechPhase} onPhase={speechActivity} onTranscript={insertTranscript} onNotice={setNotice}/>
-          </div>{activeRequest || status?.activeRequest ? <button className="send-button" aria-label="Stop response" title="Stop does not erase unresolved charges" onClick={() => void cancel()} disabled={!activeRequest || cancelling}><Icon name="stop"/></button> : <button className="send-button" aria-label="Send message" title={sendGuidance ?? availability} aria-describedby={sendGuidance ? 'composer-guidance send-prerequisite' : 'composer-guidance'} onClick={() => void send()} disabled={!canSend || Boolean(dialog)}><Icon name="send"/></button>}</div>
-        </div>
-        <p id="message-limit" className={`message-limit ${bytes > MAX_MESSAGE_BYTES ? 'over-limit' : ''}`}>{bytes.toLocaleString('en-GB')} / {MAX_MESSAGE_BYTES.toLocaleString('en-GB')} UTF-8 bytes{bytes > MAX_MESSAGE_BYTES ? ' — message too long' : ''}</p>
-        <p id="composer-guidance" className="composer-hint">Enter sends · Shift+Enter adds a line · Classify the complete message. Only eligible public or synthetic text is allowed. Every send needs Windows approval.</p>
-        <p className="availability" role="status">{status?.availability === 'needs_terms' && status.credentialValidation === 'valid'
-          ? <button type="button" className="availability-action" disabled={locked || Boolean(dialog)} onClick={event => { setSettingsTab('usage'); openDialog('settings', event.currentTarget); }}>{availability}</button>
-          : availability}</p>
+        <span id="composer-guidance" className="visually-hidden">Enter sends. Shift+Enter adds a line. Every send needs Windows approval.</span>
+        {bytes > MAX_MESSAGE_BYTES && <p id="message-limit" className="notice" role="status">Message is too long. Shorten the draft to send.</p>}
+        {!dialog && <p className={status?.availability === 'ready' || status?.availability === 'qualification_required' || status?.availability === 'needs_credential' ? 'visually-hidden' : 'availability'} role="status">{status?.availability === 'needs_terms' && status.credentialValidation === 'valid'
+          ? <button type="button" className="availability-action" disabled={locked} onClick={event => { setSettingsTab('usage'); openDialog('settings', event.currentTarget); }}>{availability}</button>
+          : availability}</p>}
         {hostState === 'unavailable' && !dialog && <button type="button" className="secondary-action budget-setup-action"
           disabled={locked || speechActive} onClick={() => retryHostRead.current()}>Retry native host check</button>}
-        {sendGuidance && <p id="send-prerequisite" className="composer-hint" role="status">{sendGuidance}</p>}
-        {!locked && !speechActive && status?.availability === 'ready' && validMessage(draft) && !dataClass && <div className="classification-actions" role="group" aria-label="Classify this draft">
-          <button type="button" disabled={Boolean(dialog)} onClick={() => setDataClass('synthetic')}>Synthetic</button>
-          <button type="button" disabled={Boolean(dialog)} onClick={() => setDataClass('public_eligible')}>Eligible public</button>
-        </div>}
-        {status?.availability === 'needs_budget' && <button className="secondary-action budget-setup-action" disabled={locked || Boolean(dialog)} onClick={event => { setSettingsTab('usage'); openDialog('settings', event.currentTarget); }}>Review spending policy</button>}
+        {status?.availability === 'needs_budget' && !dialog && <button className="secondary-action budget-setup-action" disabled={locked} onClick={event => { setSettingsTab('usage'); openDialog('settings', event.currentTarget); }}>Review spending policy</button>}
+        <div className="composer"><label className="visually-hidden" htmlFor="message-input">Message for Aster</label><textarea ref={draftRef} id="message-input" placeholder="Ask Aster" value={draft} onChange={event => changeDraft(event.target.value)} disabled={locked || Boolean(dialog)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} rows={2} aria-describedby={bytes > MAX_MESSAGE_BYTES ? 'composer-guidance message-limit' : 'composer-guidance'} aria-invalid={bytes > MAX_MESSAGE_BYTES || undefined}/>
+          {Boolean(attachments.length) && <ul className="attachment-list" aria-label="Temporary attachments">{attachments.map(item => <li key={item.id}><span className="attachment-label">{item.label}</span><span className="attachment-details">{item.kind === 'pdf' ? `${item.pageCount} ${item.pageCount === 1 ? 'page' : 'pages'}` : item.kind === 'image' ? 'Image' : 'Text'} · {item.processedBytes.toLocaleString('en-GB')} bytes</span><button className="icon-button" aria-label={`Remove attachment ${item.label}`} disabled={locked || Boolean(dialog)} onClick={() => void removeAttachment(item.id)}><Icon name="close" size={14}/></button></li>)}</ul>}
+          <div className="composer-controls"><button className="attachment-button" aria-label="Add attachments" disabled={!canImport} title={status?.capabilities.attachmentImport ? 'Add eligible public or synthetic files in Windows. Previous selections are retained, including when you cancel. The combined batch is limited to four files and the original five-minute lifetime. Convert DOCX, XLSX or PPTX to a complete PDF externally first.' : 'Attachment import is unavailable in this host.'} onClick={() => void addAttachments()}><Icon name="plus" size={22}/></button><span className="fixed-model">{MODEL_LABEL}</span><div className="composer-options"><EffortControl effort={reasoningEffort} disabled={locked || Boolean(dialog)} onEffort={setReasoningEffort}/>
+            <SpeechControl draftId={conversation?.id ?? null} bridge={bridge} disabled={workspace !== 'chat' || hostState !== 'ready' || locked || Boolean(dialog)}
+              phase={speechPhase} onPhase={speechActivity} onTranscript={insertTranscript} onNotice={setNotice}/>
+          </div>{activeRequest || status?.activeRequest ? <button className="send-button" aria-label="Stop response" title="Stop does not erase unresolved charges" onClick={() => void cancel()} disabled={!activeRequest || cancelling}><Icon name="stop"/></button> : <button className="send-button" aria-label="Send message" title={sendGuidance ?? availability} aria-describedby={bytes > MAX_MESSAGE_BYTES ? 'composer-guidance message-limit' : 'composer-guidance'} onClick={() => void send()} disabled={!canSend || Boolean(dialog)}><Icon name="send"/></button>}</div>
+        </div>
       </div>
     </main>
     {workspace === 'customize' && <main id="customize-main" className="customize-workspace" tabIndex={-1} aria-label="Addons workspace">
@@ -1319,12 +1284,12 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
       {speechPhase !== 'idle' && <p className="notice" role="status">{speechStatus[speechPhase]}</p>}
       {notice && <div className="notice" role="status"><span>{notice}</span><button className="icon-button" aria-label="Dismiss notice" onClick={() => setNotice(null)}><Icon name="close" size={16}/></button></div>}
       {dialog === 'quit' ? <div className="help-copy"><p>Quitting will discard unsent drafts and temporary attachments held in this process. Saved conversations, credentials and spending records will not be removed or reset.</p><div className="settings-actions"><button className="secondary-action" data-default-cancel onClick={() => setDialog(null)}>Keep working</button><button className="primary-action" disabled={locked || !bridge.windowAction} onClick={() => { dialogStateRef.current = null; setDialog(null); void windowAction('close'); }}>Discard drafts and quit</button></div></div> : dialog === 'help' ? <div className="help-copy">
-        {helpPage === 'documentation' && <><p>Aster's model is {MODEL_LABEL}. This engineering profile keeps live model access off; the separately gated Windows acceptance profile uses the OpenAI Responses API for text only.</p><p>Use only synthetic examples or public material whose rights and eligibility are established. Personal, confidential, sensitive and unknown content is prohibited. Every complete outgoing context needs a separate native review.</p><p>Ctrl+N creates a conversation; Ctrl+K searches saved conversation titles. Enter sends and Shift+Enter adds a line. Stop ends the visible request, not a possible charge. Failed, stopped, refused, truncated and interrupted responses are not reused automatically.</p><p>Encrypted saved history remains local. Older Meta conversations are viewable but never forwarded to OpenAI; start a new conversation to use GPT-6 Luna. Removing a conversation hides it; encrypted recovery records remain.</p><p>Chat attachments and automated package generation are unavailable in this candidate. A previously recorded image or PDF derivative can be viewed locally without a new file read or provider call. Office skills are separate local export workflows.</p><p>To dictate, select the microphone and approve recording in Windows. Dictation uses whisper.cpp locally. Review the draft and classify it before sending.</p><p>Model tools, mail/connector context and automatic context compaction are disabled. The local spending limit does not cover activity outside Aster. Unsent drafts remain in memory only. Find searches the visible conversation; at most 512 matches per entry are highlighted.</p></>}
+        {helpPage === 'documentation' && <><p>Aster's model is {MODEL_LABEL}. {status?.availability === 'qualification_required' ? 'This engineering profile keeps live model access off.' : 'Live requests, when available, use the OpenAI Responses API for text only.'}</p><p>Use only authorised, non-sensitive text that you can disclose. Do not send secrets, confidential material or protected personal data. Every complete outgoing context needs a separate native review.</p><p>Ctrl+N creates a conversation; Ctrl+K searches saved conversation titles. Enter sends and Shift+Enter adds a line. Stop ends the visible request, not a possible charge. Failed, stopped, refused, truncated and interrupted responses are not reused automatically.</p><p>Encrypted saved history remains local. Older Meta conversations are viewable but never forwarded to OpenAI. Chats from before the current Luna disclosure terms also stay local; start a new conversation to use GPT-6 Luna. Removing a conversation hides it; encrypted recovery records remain.</p><p>Chat attachments and automated package generation are unavailable in this candidate. A previously recorded image or PDF derivative can be viewed locally without a new file read or provider call. Office skills are separate local export workflows.</p><p>To dictate, select the microphone and approve recording in Windows. Dictation uses whisper.cpp locally. Review the draft before sending.</p><p>Model tools, mail/connector context and automatic context compaction are disabled. The local spending limit does not cover activity outside Aster. Unsent drafts remain in memory only. Find searches the visible conversation; at most 512 matches per entry are highlighted.</p></>}
         {helpPage === 'shortcuts' && <><p>Shortcuts apply to the active Aster field or local view. Busy actions and behind-dialogue shortcuts remain unavailable. Clipboard access can be refused by the WebView; no background clipboard reader is used.</p><p>Ctrl + mouse wheel zooms the local interface. Ctrl++ (including Ctrl+= or keypad plus), Ctrl+- and Ctrl+0 use the same 80–150% range. The current percentage appears for one second after each admitted zoom action.</p><dl className="shortcut-list">{Object.values(menuGroups).flat(2).filter(item => item.shortcut).map(item => <div key={item.action}><dt>{item.label}</dt><dd>{item.shortcut}</dd></div>)}<div><dt>Send / add a line</dt><dd>Enter / Shift+Enter</dd></div><div><dt>Menu navigation</dt><dd>Arrow keys, Home, End, Escape</dd></div></dl></>}
         {helpPage === 'news' && <>
-          <p>Aster Desktop v{packageInfo.version.replace('+', '.')} includes local whisper.cpp dictation in the composer. Select the microphone, confirm in Windows, then finish dictation to edit the text before classifying and sending it.</p>
+          <p>Aster Desktop v{packageInfo.version.replace('+', '.')} includes local whisper.cpp dictation in the composer. Select the microphone, confirm in Windows, then finish dictation to edit the text before sending it.</p>
           <p>Google Calendar under Plugins (read-only; live access disabled in the default build) and the local Aster_security_audit guide under Skills.</p>
-          <p>GPT-6 Luna is the default model. Live model access is disabled in this engineering profile. Authentication alone would not establish inference, billing, quota or capacity.</p>
+          <p>GPT-6 Luna is the default model. Live access depends on the build profile. Authentication alone does not establish inference, billing, quota or capacity.</p>
           <p>Personalization is exclusively local and never becomes provider, summary, package, GitHub or diagnostic context. The local catalogue supports bounded inert editors, JSON import and enable preferences, including the read-only Aster Builder instructions; scripts, hooks and third-party MCP execution remain unavailable.</p>
           <p>Local creators remain available. Model-assisted package generation is disabled for this candidate.</p>
           <p>The dedicated Aster GitHub App has separate native account and bounded file-read intents. Enable its catalogue preference before Connect; enabling alone does not connect. Expiry or restart requires deliberate reconnect, not automatic refresh. File changes, issues, pull requests and merges remain unavailable; private repository content must not be sent to the model. Native/live connector acceptance is not established by this view.</p>
@@ -1344,11 +1309,11 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
         <div hidden={settingsTab !== 'notifications'}><ScheduleTasks {...schedule} disabled={locked || speechActive} canPrepareDraft={canPrepareTask} onPrepareDraft={prepareScheduledDraft}/></div>
         {versionExpired && settingsTab === 'usage' && <p className="inline-state">This Aster build has expired. OpenAI data use and spending configuration are unavailable until you update. You can still review pending charges.</p>}
         <div hidden={settingsTab !== 'personalization'}><Personalization bridge={bridge} locked={locked} onNavigationBlockedChange={profileNavigation}/></div>
-        <section hidden={settingsTab !== 'customize'} className="settings-section"><h3>Addons workspace</h3><p>Skills and Plugins have a full-page local workspace. Opening it preserves the chat, its draft, classification and temporary attachments. Personalization stays separately in Settings and is never used to generate a package.</p><p>Save or clear any changed Personalization before opening Addons. Alternatively, explicitly close Settings to discard unsaved profile edits, then reopen it. A local profile change in progress must finish first.</p><button className="primary-action" disabled={locked || profileNavigationBlocked || workspace === 'customize'} onClick={openCustomize}>Open Addons workspace</button></section>
+        <section hidden={settingsTab !== 'customize'} className="settings-section"><h3>Addons workspace</h3><p>Skills and Plugins have a full-page local workspace. Opening it preserves the chat, its draft and temporary attachments. Personalization stays separately in Settings and is never used to generate a package.</p><p>Save or clear any changed Personalization before opening Addons. Alternatively, explicitly close Settings to discard unsaved profile edits, then reopen it. A local profile change in progress must finish first.</p><button className="primary-action" disabled={locked || profileNavigationBlocked || workspace === 'customize'} onClick={openCustomize}>Open Addons workspace</button></section>
         <section hidden={settingsTab !== 'about'} className="settings-section"><h3>About Aster</h3><BuildIdentity/><p>Native, installed and live acceptance remain separate.</p><p>Personalization is exclusively local. Skills and imported plugins are inert instructions, not permissions. Context compaction is not available until its provider accounting and migration are qualified.</p><p>The owner-reported flicker remains under investigation. Startup delays are not evidence of a cure.</p><RenderingDiagnostics bridge={bridge}/></section>
         <div hidden={settingsTab !== 'usage'}>
-        <section className="settings-section"><h3>OpenAI data use and eligibility</h3><p>Terms revision: {status?.contributor.termsRevision ?? 'Unavailable'}. {status?.contributor.accepted ? 'Reviewed locally.' : 'Not yet reviewed.'} {status?.contributor.eligible ? 'Owner eligibility declaration recorded.' : 'Eligibility unconfirmed.'}</p><p>OpenAI processes the reviewed request. Request storage is disabled, but that does not promise zero provider retention. Sensitive, personal and confidential content is prohibited.</p><p>This engineering build makes no automatic release discovery request.</p><button className="primary-action" disabled={locked || !status || versionExpired} onClick={() => void nativeAction(() => bridge.acceptContributorTerms(), 'The OpenAI data use or eligibility review was not accepted.')}>Review terms and eligibility in Windows</button></section>
-        <section className="settings-section"><h3>OpenAI credential</h3><p>{credentialGuidance}</p>{status?.credentialAvailable && <p>Use the Windows dialogue below, or save a generic credential named <code>AsterDesktop/OpenAIAPI/v1</code> in Windows Credential Manager and select Validate key in Windows.</p>}<div className="settings-actions"><button className="primary-action" disabled={locked || !status?.credentialAvailable} onClick={() => void nativeAction(() => bridge.configureCredential(), 'The credential could not be configured. Check the native Windows dialogue.')}>{status?.availability === 'qualification_required' ? 'Live provider unavailable' : !status?.credentialAvailable ? 'Credential store unavailable' : status.configured ? 'Change key in Windows' : 'Set up key in Windows'}</button><button className="secondary-action" disabled={locked || Boolean(status?.budget.limitReached) || !status?.configured || !bridge.verifyCredential} onClick={() => void nativeAction(() => bridge.verifyCredential!(), 'Key validation could not be completed. The existing key was not labelled invalid.')}>Validate key in Windows</button><button className="secondary-action" disabled={locked || !status?.configured} onClick={() => void nativeAction(() => bridge.removeCredential(), 'The credential was not removed. Check the native confirmation.')}>Remove key…</button></div></section>
+        <section className="settings-section"><h3>OpenAI data use and eligibility</h3><p>Terms revision: {status?.contributor.termsRevision ?? 'Unavailable'}. {status?.contributor.accepted ? 'Reviewed locally.' : 'Not yet reviewed.'} {status?.contributor.eligible ? 'Owner eligibility declaration recorded.' : 'Eligibility unconfirmed.'}</p><p>OpenAI processes the reviewed request. Request storage is disabled, but that does not promise zero provider retention. Sensitive, personal and confidential content is prohibited.</p><p>This engineering build makes no automatic release discovery request.</p><button className="primary-action" disabled={locked || !status || status.availability === 'qualification_required' || versionExpired} onClick={() => void nativeAction(() => bridge.acceptContributorTerms(), 'The OpenAI data use or eligibility review was not accepted.')}>Review terms and eligibility in Windows</button></section>
+        <section className="settings-section"><h3>OpenAI credential</h3><p>{credentialGuidance}</p>{status?.credentialAvailable && status.availability !== 'qualification_required' && <p>Enter the key only in the native Windows dialogue below, then select Validate key in Windows. Never paste a key into chat.</p>}<div className="settings-actions"><button className="primary-action" disabled={locked || !status?.credentialAvailable || status.availability === 'qualification_required' || versionExpired} onClick={() => void nativeAction(() => bridge.configureCredential(), 'The credential could not be configured. Check the native Windows dialogue.')}>{status?.availability === 'qualification_required' ? 'Live provider unavailable' : !status?.credentialAvailable ? 'Credential store unavailable' : status.configured ? 'Change key in Windows' : 'Set up key in Windows'}</button><button className="secondary-action" disabled={locked || Boolean(status?.budget.limitReached) || !status?.configured || status.availability === 'qualification_required' || versionExpired || !bridge.verifyCredential} onClick={() => void nativeAction(() => bridge.verifyCredential!(), 'Key validation could not be completed. The existing key was not labelled invalid.')}>Validate key in Windows</button><button className="secondary-action" disabled={locked || !status?.configured} onClick={() => void nativeAction(() => bridge.removeCredential(), 'The credential was not removed. Check the native confirmation.')}>Remove key…</button></div></section>
         <section className="settings-section usage-billing">
           <h3>Provider billing profile</h3>
           <p>{status?.budget.fiscalProfileConfigured && status.budget.configurationExpiresAt != null

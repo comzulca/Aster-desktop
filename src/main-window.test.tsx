@@ -24,7 +24,7 @@ function windowButtons() {
 }
 
 describe('single menu/caption row and v0.2.5.5 orbit theme (UX-016 / AC-074 / T-084)', () => {
-  it('places the four menus, flag and window controls in one row without a separate visible caption', async () => {
+  it('places the four menus and window controls without a flag in one row without a separate visible caption', async () => {
     const fake = fakeBridge(); render(<App bridge={fake.bridge}/>); await ready();
     const rows = document.querySelectorAll('.titlebar, .captionbar');
     expect(rows).toHaveLength(1);
@@ -32,9 +32,9 @@ describe('single menu/caption row and v0.2.5.5 orbit theme (UX-016 / AC-074 / T-
     expect(row.tagName).toBe('HEADER');
     expect(row.getAttribute('aria-label')).toBe('Window title bar');
     for (const name of ['File', 'Edit', 'View', 'Help']) expect(within(row).getByRole('button', { name })).toBeTruthy();
-    const flag = within(row).getByRole('img', { name: 'English (United Kingdom)' });
+    expect(within(row).queryByRole('img', { name: 'English (United Kingdom)' })).toBeNull();
     const controls = row.querySelector('.caption-controls');
-    expect(flag.nextElementSibling).toBe(controls);
+    expect(row.querySelector('.caption-drag-region')?.nextElementSibling).toBe(controls);
     for (const button of windowButtons()) expect(button.closest('header')).toBe(row);
     expect(row.querySelector('.caption-emblem')).toBeNull();
     expect(within(row).queryByText('Aster Desktop')).toBeNull();
