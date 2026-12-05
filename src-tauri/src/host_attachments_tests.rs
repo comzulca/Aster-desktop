@@ -45,7 +45,7 @@ fn pdf_metadata_fixture() -> AdmittedAttachment {
 }
 fn send_json() -> serde_json::Value {
     json!({"conversationId":"1".repeat(32), "requestId":"2".repeat(32), "modelId":DEFAULT_MODEL,
-        "message":"Synthetic host fixture", "dataClass":"synthetic", "reasoningEffort":"medium", "attachmentIds":[]})
+        "message":"Synthetic host fixture", "reasoningEffort":"medium", "attachmentIds":[]})
 }
 
 #[test]

@@ -3,48 +3,40 @@ import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
-import { baseline, fakeBridge, saved, selectClassification } from './test-fixtures';
+import { baseline, fakeBridge, saved } from './test-fixtures';
 import type { AttachmentSummary } from './types';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 async function ready() { await screen.findByText('Ready for separately reviewed requests.'); }
-async function classify(label = 'Synthetic') {
-  await userEvent.click(screen.getByRole('button', { name: 'Reasoning effort' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: /Classify content/ }));
-  await userEvent.click(screen.getByRole('menuitemradio', { name: label }));
-}
-
 describe('v0.2.3 governed composer presentation (T-075/T-076)', () => {
-  it('has a genuine nested classification menu and keeps effort and eligibility independent', async () => {
+  it('offers five reasoning choices with no classification menu or side effects', async () => {
     const fake = fakeBridge(); render(<App bridge={fake.bridge}/>); await ready();
     const trigger = screen.getByRole('button', { name: 'Reasoning effort' });
     expect(trigger.textContent).toContain('Medium');
-    expect(screen.getByLabelText('Content classification').textContent).toBe('Not classified');
+    expect(screen.queryByLabelText('Content classification')).toBeNull();
     await userEvent.click(trigger);
     const menu = screen.getByRole('menu', { name: 'Reasoning effort options' });
     expect(within(menu).getAllByRole('menuitemradio').map(item => item.textContent)).toEqual(['Minimal', 'Low', 'Medium', 'High', 'Extra high']);
     expect(within(menu).getByRole('menuitemradio', { name: 'Medium' }).getAttribute('aria-checked')).toBe('true');
     await userEvent.click(within(menu).getByRole('menuitemradio', { name: 'High' }));
     expect(trigger.textContent).toContain('High');
-    expect(screen.getByLabelText('Content classification').textContent).toBe('Not classified');
-    await classify();
-    expect(trigger.textContent).toContain('High');
-    expect(screen.getByLabelText('Content classification').textContent).toBe('Synthetic');
+    expect(screen.queryByLabelText('Content classification')).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Classify content' })).toBeNull();
     expect(document.activeElement).toBe(trigger);
     expect(fake.bridge.sendMessage).not.toHaveBeenCalled();
   });
 
-  it('supports nested arrows, Home/End, Escape, focus return and outside dismissal', async () => {
+  it('supports arrows, Home/End, Escape, focus return and outside dismissal', async () => {
     render(<App bridge={fakeBridge().bridge}/>); await ready();
     const trigger = screen.getByRole('button', { name: 'Reasoning effort' }); trigger.focus();
     await userEvent.keyboard('{ArrowDown}');
     expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: 'Minimal' }));
-    await userEvent.keyboard('{End}{ArrowRight}');
-    expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: 'Synthetic' }));
+    await userEvent.keyboard('{End}');
+    expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: 'Extra high' }));
     await userEvent.keyboard('{ArrowDown}');
-    expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: 'Eligible public' }));
-    await userEvent.keyboard('{ArrowLeft}');
-    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: /Classify content/ }));
+    expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: 'Minimal' }));
+    await userEvent.keyboard('{ArrowDown}{Home}');
+    expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: 'Minimal' }));
     await userEvent.keyboard('{Escape}'); expect(document.activeElement).toBe(trigger);
     expect(screen.queryByRole('menu', { name: 'Reasoning effort options' })).toBeNull();
     await userEvent.click(trigger); await userEvent.click(screen.getByRole('textbox', { name: 'Message for Aster' }));
@@ -62,7 +54,7 @@ describe('v0.2.3 governed composer presentation (T-075/T-076)', () => {
     expect(fake.bridge.createConversation).not.toHaveBeenCalled();
   });
 
-  it('locks effort, classification and import behind a local dialogue', async () => {
+  it('locks effort and import behind a local dialogue', async () => {
     render(<App bridge={fakeBridge().bridge}/>); await ready();
     await userEvent.click(screen.getByRole('button', { name: 'Reasoning effort' }));
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -82,15 +74,15 @@ function attachmentFixture(initial = [saved('a'.repeat(32), 'Eligible saved exam
   return { ...fake, item };
 }
 describe('explicit fake-host attachment intent/state denial fixtures (T-075/T-079/T-080)', () => {
-  it('imports into a real conversation intent, preserves its draft and clears old classification', async () => {
+  it('imports into a real conversation intent, preserves its draft without introducing classification', async () => {
     const fake = attachmentFixture([]); render(<App bridge={fake.bridge}/>); await ready();
     const area = screen.getByRole('textbox', { name: 'Message for Aster' }) as HTMLTextAreaElement;
-    fireEvent.change(area, { target: { value: '  Exact synthetic draft\n🦊  ' } }); await classify();
+    fireEvent.change(area, { target: { value: '  Exact synthetic draft\n🦊  ' } });
     await userEvent.click(screen.getByRole('button', { name: 'Add attachments' }));
     await screen.findByRole('list', { name: 'Temporary attachments' });
     expect(area.value).toBe('  Exact synthetic draft\n🦊  ');
     expect(fake.bridge.selectAttachments).toHaveBeenCalledExactlyOnceWith({ conversationId: 'new_1' });
-    expect(screen.getByLabelText('Content classification').textContent).toBe('Not classified');
+    expect(screen.queryByLabelText('Content classification')).toBeNull();
     expect(fake.bridge.sendMessage).not.toHaveBeenCalled(); expect(fake.bridge.configureCredential).not.toHaveBeenCalled();
   });
 
@@ -169,20 +161,20 @@ describe('explicit fake-host attachment intent/state denial fixtures (T-075/T-07
     const area = screen.getByRole('textbox', { name: 'Message for Aster' }) as HTMLTextAreaElement;
     fireEvent.change(area, { target: { value: 'Describe the eligible example.' } });
     await userEvent.click(screen.getByRole('button', { name: 'Add attachments' })); await screen.findByText(fake.item.label);
-    await selectClassification('synthetic'); await userEvent.click(screen.getByRole('button', { name: 'Send message' }));
+ await userEvent.click(screen.getByRole('button', { name: 'Send message' }));
     await screen.findByText('The native disclosure review was declined. Nothing was sent.');
     expect(vi.mocked(fake.bridge.sendMessage).mock.calls[0][0].attachmentIds).toEqual([fake.item.id]);
-    expect(JSON.stringify(vi.mocked(fake.bridge.sendMessage).mock.calls)).not.toMatch(/label|sourceBytes|processedBytes|path|base64|approved/);
+    expect(JSON.stringify(vi.mocked(fake.bridge.sendMessage).mock.calls)).not.toMatch(/label|sourceBytes|processedBytes|path|base64|approved|dataClass/);
     expect(screen.queryByRole('list', { name: 'Temporary attachments' })).toBeNull(); expect(area.value).toBe('Describe the eligible example.');
     expect(fake.bridge.sendMessage).toHaveBeenCalledOnce();
   });
 
-  it('does not restore active attachment IDs or classification on a renderer restart', async () => {
+  it('does not restore active attachment IDs on a renderer restart', async () => {
     const fake = attachmentFixture(); const view = render(<App bridge={fake.bridge}/>); await ready();
     await userEvent.click(screen.getByRole('button', { name: 'Add attachments' })); await screen.findByText(fake.item.label);
     view.unmount(); render(<App bridge={fake.bridge}/>); await ready();
     expect(screen.queryByRole('list', { name: 'Temporary attachments' })).toBeNull();
-    expect(screen.getByLabelText('Content classification').textContent).toBe('Not classified');
+    expect(screen.queryByLabelText('Content classification')).toBeNull();
     expect(fake.bridge.selectAttachments).toHaveBeenCalledOnce(); expect(fake.bridge.sendMessage).not.toHaveBeenCalled();
   });
 
@@ -191,18 +183,18 @@ describe('explicit fake-host attachment intent/state denial fixtures (T-075/T-07
     const area = screen.getByRole('textbox', { name: 'Message for Aster' }) as HTMLTextAreaElement;
     fireEvent.change(area, { target: { value: 'Keep this exact synthetic draft.' } });
     await userEvent.click(screen.getByRole('button', { name: 'Add attachments' })); await screen.findByText(fake.item.label);
-    await selectClassification('synthetic');
+
     let finish: ((items: AttachmentSummary[]) => void) | undefined;
     vi.mocked(fake.bridge.selectAttachments!).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
     await userEvent.click(screen.getByRole('button', { name: 'Add attachments' }));
     expect(screen.getByText(fake.item.label)).toBeTruthy();
-    expect(screen.getByLabelText('Content classification').textContent).toBe('Not classified');
+    expect(screen.queryByLabelText('Content classification')).toBeNull();
     expect((screen.getByRole('button', { name: 'Send message' }) as HTMLButtonElement).disabled).toBe(true);
     await act(async () => finish!([fake.item]));
     await waitFor(() => expect((screen.getByRole('button', { name: 'Add attachments' }) as HTMLButtonElement).disabled).toBe(false));
     expect(area.value).toBe('Keep this exact synthetic draft.'); expect(screen.getByText(fake.item.label)).toBeTruthy();
     expect(fake.bridge.removeAttachment).not.toHaveBeenCalled(); expect(fake.bridge.sendMessage).not.toHaveBeenCalled();
-    await selectClassification('synthetic'); await userEvent.click(screen.getByRole('button', { name: 'Send message' }));
+ await userEvent.click(screen.getByRole('button', { name: 'Send message' }));
     await waitFor(() => expect(fake.bridge.sendMessage).toHaveBeenCalledOnce());
     expect(vi.mocked(fake.bridge.sendMessage).mock.calls[0][0].attachmentIds).toEqual([fake.item.id]);
   });
@@ -216,10 +208,10 @@ describe('explicit fake-host attachment intent/state denial fixtures (T-075/T-07
     const area = screen.getByRole('textbox', { name: 'Message for Aster' }) as HTMLTextAreaElement;
     fireEvent.change(area, { target: { value: '  Keep exact spacing  ' } });
     await userEvent.click(screen.getByRole('button', { name: 'Add attachments' })); await screen.findByText(fake.item.label);
-    await selectClassification('synthetic'); vi.mocked(fake.bridge.selectAttachments!).mockRejectedValue(code);
+ vi.mocked(fake.bridge.selectAttachments!).mockRejectedValue(code);
     await userEvent.click(screen.getByRole('button', { name: 'Add attachments' })); await screen.findByText(text, { exact: false });
     expect(area.value).toBe('  Keep exact spacing  '); expect(screen.getByText(fake.item.label)).toBeTruthy();
-    expect(screen.getByLabelText('Content classification').textContent).toBe('Not classified');
+    expect(screen.queryByLabelText('Content classification')).toBeNull();
     expect(fake.bridge.sendMessage).not.toHaveBeenCalled(); expect(fake.bridge.configureCredential).not.toHaveBeenCalled();
   });
 });
@@ -271,9 +263,9 @@ describe('display-only processed-history references and native local view (T-079
     await userEvent.click(button);
     await waitFor(() => expect(fake.bridge.viewProcessedAttachment).toHaveBeenCalledExactlyOnceWith({ conversationId: fake.conversation.id, requestId: fake.conversation.entries[0].requestId, attachmentId: fake.item.id }));
     expect(fake.bridge.sendMessage).not.toHaveBeenCalled(); expect(fake.bridge.configureCredential).not.toHaveBeenCalled(); expect(fake.bridge.configureBudget).not.toHaveBeenCalled();
-    expect(screen.getByLabelText('Content classification').textContent).toBe('Not classified');
+    expect(screen.queryByLabelText('Content classification')).toBeNull();
     fireEvent.change(screen.getByRole('textbox', { name: 'Message for Aster' }), { target: { value: 'Continue this synthetic conversation.' } });
-    await selectClassification('synthetic'); await userEvent.click(screen.getByRole('button', { name: 'Send message' }));
+ await userEvent.click(screen.getByRole('button', { name: 'Send message' }));
     await waitFor(() => expect(fake.bridge.sendMessage).toHaveBeenCalledOnce());
     expect(vi.mocked(fake.bridge.sendMessage).mock.calls[0][0].attachmentIds).toEqual([]);
     expect(JSON.stringify(vi.mocked(fake.bridge.sendMessage).mock.calls)).not.toContain(fake.item.id);
@@ -318,6 +310,6 @@ describe('display-only processed-history references and native local view (T-079
     await userEvent.click(screen.getByRole('button', { name: `View processed pages for ${fake.item.label}` }));
     await screen.findByText('The processed attachment is unavailable or no longer belongs to this saved request. Nothing was sent and no original file was reconstructed.');
     expect(screen.queryByText(/C:\\private/)).toBeNull(); expect(screen.queryByRole('list', { name: 'Temporary attachments' })).toBeNull();
-    expect(fake.bridge.sendMessage).not.toHaveBeenCalled(); expect(screen.getByLabelText('Content classification').textContent).toBe('Not classified');
+    expect(fake.bridge.sendMessage).not.toHaveBeenCalled(); expect(screen.queryByLabelText('Content classification')).toBeNull();
   });
 });

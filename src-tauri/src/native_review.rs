@@ -83,7 +83,7 @@ impl ReviewDocument {
             serde_json::from_str(body).map_err(|_| ReviewError::Invalid)?;
         let model = value.get("model").and_then(serde_json::Value::as_str);
         let (destination, data_use) = match model.and_then(crate::policy::Model::parse) {
-            Some(crate::policy::Model::Luna) => (crate::luna::ENDPOINT, "OpenAI API receives these exact bytes with storage disabled for this request. This does not promise zero provider retention. Only eligible public or synthetic text is allowed. Cancelling after dispatch does not establish zero cost."),
+            Some(crate::policy::Model::Luna) => (crate::luna::ENDPOINT, "OpenAI API receives these exact bytes with storage disabled for this request. This does not promise zero provider retention. Only your own authorized, non-sensitive text is allowed. Do not send secrets, confidential information, protected personal data or unauthorized third-party data. Cancelling after dispatch does not establish zero cost."),
             #[cfg(test)]
             Some(crate::policy::Model::MuseSpark) => (crate::provider::ENDPOINT, "Meta Contributor may use prompts and answers for training. Personal, sensitive and confidential content is prohibited. Cancelling after dispatch does not establish zero cost."),
             _ => return Err(ReviewError::Invalid),

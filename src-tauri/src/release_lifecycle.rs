@@ -273,7 +273,7 @@ fn installed_release_base(version: &str) -> Option<Version> {
     // Reviewed NSIS build numbers are local engineering identities only.
     // Published release tags still use the strict three-component parser.
     Version::parse(match version {
-        "0.2.5+1" | "0.2.5+2" => "0.2.5",
+        "0.2.5+1" | "0.2.5+2" | "0.2.5+6" => "0.2.5",
         other => other,
     })
 }
@@ -352,6 +352,8 @@ mod tests {
     fn reviewed_engineering_build_numbers_share_the_stable_release_base() {
         assert_eq!(installed_release_base("0.2.5+1"), Some(Version(0, 2, 5)));
         assert_eq!(installed_release_base("0.2.5+2"), Some(Version(0, 2, 5)));
+        assert_eq!(installed_release_base("0.2.5+6"), Some(Version(0, 2, 5)));
+        assert_eq!(installed_release_base("0.2.5+7"), None);
         assert_eq!(installed_release_base("0.2.6"), Some(Version(0, 2, 6)));
         assert_eq!(installed_release_base("0.2.5+3"), None);
         assert_eq!(Version::parse("0.2.5+2"), None);

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { Personalization } from './Personalization';
 import { Customization } from './Customization';
-import { baseline, fakeBridge, saved, selectClassification } from './test-fixtures';
+import { baseline, fakeBridge, saved } from './test-fixtures';
 import { emptyProfile, scalarCount, validPersonalization, validProfile } from './personalization-ui';
 import { validCustomization, validCustomizationDraft, validCustomizationPackage } from './customization-ui';
 import type { CustomizationDraft, CustomizationPackage, CustomizationSnapshot, PersonalizationSnapshot } from './types';
@@ -43,7 +43,7 @@ describe('v0.2.4 first-chat authentication renderer denials (T-085)', () => {
     expect((screen.getByRole('menuitem', { name: 'New Chat' }) as HTMLButtonElement).disabled).toBe(true);
     await userEvent.keyboard('{Escape}');
     expect((screen.getByRole('button', { name: 'Add attachments' }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByRole('textbox', { name: 'Message for Aster' }), { target: { value: 'Synthetic draft retained locally' } }); await selectClassification('synthetic');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Message for Aster' }), { target: { value: 'Synthetic draft retained locally' } });
     fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message for Aster' }), { key: 'Enter' });
     await userEvent.keyboard('{Control>}n{/Control}');
     expect(fake.bridge.createConversation).not.toHaveBeenCalled(); expect(fake.bridge.sendMessage).not.toHaveBeenCalled(); expect(fake.bridge.selectAttachments).not.toHaveBeenCalled();
@@ -90,7 +90,7 @@ describe('strict local-only Personalization (T-093)', () => {
     render(<App bridge={fake.bridge}/>); await screen.findByText('Ready for separately reviewed requests.');
     await userEvent.click(screen.getByRole('button', { name: 'Settings' })); await userEvent.click(screen.getByRole('button', { name: 'Personalization' }));
     await screen.findByDisplayValue('PRIVATE_PROFILE_CANARY'); await userEvent.click(screen.getByRole('button', { name: 'Close dialogue' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Message for Aster' }), { target: { value: 'Synthetic eligible example' } }); await selectClassification('synthetic'); await userEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Message for Aster' }), { target: { value: 'Synthetic eligible example' } }); await userEvent.click(screen.getByRole('button', { name: 'Send message' }));
     expect(JSON.stringify(vi.mocked(fake.bridge.sendMessage).mock.calls)).not.toContain('PRIVATE_PROFILE_CANARY');
   });
   it('fails closed for a stale save receipt, retains the draft and never retries', async () => {

@@ -2,14 +2,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
-import { baseline, fakeBridge, saved, selectClassification } from './test-fixtures';
+import { baseline, fakeBridge, saved } from './test-fixtures';
 import { DEFAULT_MODEL, type Conversation } from './types';
 
 afterEach(() => cleanup());
 async function ready() { await screen.findByText('Ready for separately reviewed requests.'); }
 async function prepare(text = 'A wholly synthetic example') {
   fireEvent.change(screen.getByRole('textbox', { name: 'Message for Aster' }), { target: { value: text } });
-  await selectClassification('synthetic');
+
   await waitFor(() => expect((screen.getByRole('button', { name: 'Send message' }) as HTMLButtonElement).disabled).toBe(false));
 }
 describe('Aster v0.2 renderer journeys (T-049/T-060/T-061)', () => {
@@ -77,7 +77,7 @@ describe('Aster v0.2 renderer journeys (T-049/T-060/T-061)', () => {
     render(<App bridge={fake.bridge}/>); await ready();
     await userEvent.click(screen.getByRole('button', { name: 'Help' })); await userEvent.click(screen.getByRole('menuitem', { name: "What's New" }));
     const news = screen.getByRole('dialog', { name: "What's New" });
-    for (const text of [/v0\.2\.5\.2 includes local whisper\.cpp dictation/, /GPT-6 Luna is the default model/, /Personalization is exclusively local/, /Model-assisted package generation is disabled/, /Enable its catalogue preference before Connect/, /Expiry or restart requires deliberate reconnect, not automatic refresh/, /File changes, issues, pull requests and merges remain unavailable/, /Automatic context compaction is unfinished/, /do not establish compositor completeness or a flicker cure/]) expect(within(news).getByText(text)).toBeTruthy();
+    for (const text of [/v0\.2\.5\.6 includes local whisper\.cpp dictation/, /GPT-6 Luna is the default model/, /Personalization is exclusively local/, /Model-assisted package generation is disabled/, /Enable its catalogue preference before Connect/, /Expiry or restart requires deliberate reconnect, not automatic refresh/, /File changes, issues, pull requests and merges remain unavailable/, /Automatic context compaction is unfinished/, /do not establish compositor completeness or a flicker cure/]) expect(within(news).getByText(text)).toBeTruthy();
     expect(within(news).getByText(/Google Calendar under Plugins.*Aster_security_audit guide under Skills/)).toBeTruthy();
     expect(news.textContent).not.toContain('Branding, caption, send/stop geometry and sky-blue colours are unchanged.');
     await userEvent.click(within(news).getByRole('button', { name: 'Close dialogue' }));
@@ -91,7 +91,7 @@ describe('Aster v0.2 renderer journeys (T-049/T-060/T-061)', () => {
     ['valid', 'Authentication verified for the configured key; billing and capacity are separate.'],
     ['unverified', 'Validate the configured OpenAI API key in Settings before starting a conversation.'],
     ['invalid', 'OpenAI did not accept this key. Replace it in Settings before starting a conversation.'],
-    ['missing', 'Configure and validate a OpenAI API key in Settings before starting a conversation.'],
+    ['missing', 'Configure and validate an OpenAI API key in Settings before starting a conversation.'],
     ['unavailable', 'Key validation is unavailable. Review Settings; no key has been labelled invalid.'],
   ] as const)('shows %s key proof separately from unverified inference and billing without probing', async (credentialValidation, text) => {
     const fake = fakeBridge({ ...baseline, credentialValidation, configured: credentialValidation !== 'missing', availability: credentialValidation === 'valid' ? 'ready' : 'needs_credential' });
@@ -109,7 +109,7 @@ describe('Aster v0.2 renderer journeys (T-049/T-060/T-061)', () => {
     const fake = fakeBridge(); render(<App bridge={fake.bridge}/>); await ready();
     expect(screen.getByRole('heading', { name: 'Ready when you are.' })).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Aster AI' }).getAttribute('src')).toContain('aster-wordmark');
-    expect(screen.getByRole('img', { name: 'English (United Kingdom)' })).toBeTruthy();
+    expect(screen.queryByRole('img', { name: 'English (United Kingdom)' })).toBeNull();
     for (const name of ['File','Edit','View','Help']) expect(screen.getByRole('button', { name })).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Add attachments' }) as HTMLButtonElement).disabled).toBe(true);
@@ -121,16 +121,16 @@ describe('Aster v0.2 renderer journeys (T-049/T-060/T-061)', () => {
     expect(screen.queryByText(/Nemotron|Glimmer|NVIDIA/)).toBeNull();
     expect(screen.queryAllByRole('combobox')).toHaveLength(0);
   });
-  it('requires an explicit classification and sends only the closed fixed-model intent', async () => {
+  it('sends only the closed fixed-model intent without a classification', async () => {
     const fake = fakeBridge(); render(<App bridge={fake.bridge}/>); await ready();
-    fireEvent.change(screen.getByRole('textbox', { name: 'Message for Aster' }), { target: { value: '  Exact synthetic text  ' } });
-    expect((screen.getByRole('button', { name: 'Send message' }) as HTMLButtonElement).disabled).toBe(true);
-    await prepare('  Exact synthetic text  '); await userEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Message for Aster' }), { target: { value: '  Explain why leaves change colour.  ' } });
+    expect((screen.getByRole('button', { name: 'Send message' }) as HTMLButtonElement).disabled).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Send message' }));
     const input = vi.mocked(fake.bridge.sendMessage).mock.calls[0][0];
-    expect(input.message).toBe('  Exact synthetic text  '); expect(input.modelId).toBe(DEFAULT_MODEL); expect(input.dataClass).toBe('synthetic'); expect(input.reasoningEffort).toBe('medium');
+    expect(input.message).toBe('  Explain why leaves change colour.  '); expect(input.modelId).toBe(DEFAULT_MODEL); expect(input).not.toHaveProperty('dataClass'); expect(input.reasoningEffort).toBe('medium');
     expect(input.requestId).toMatch(/^[a-f0-9]{32}$/);
     expect(input.attachmentIds).toEqual([]);
-    expect(Object.keys(input).sort()).toEqual(['attachmentIds','conversationId','dataClass','message','modelId','reasoningEffort','requestId']);
+    expect(Object.keys(input).sort()).toEqual(['attachmentIds','conversationId','message','modelId','reasoningEffort','requestId']);
     expect(fake.bridge.createConversation).toHaveBeenCalledOnce();
   });
   it('hydrates ordered saved history, navigates and restores it across renderer restarts without network', async () => {
@@ -245,7 +245,7 @@ describe('Aster v0.2 renderer journeys (T-049/T-060/T-061)', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop response' })).toBeNull());
     expect(screen.getByText('Response completed')).toBeTruthy(); expect(screen.queryByText(/private provider|request was not accepted|Response failed/)).toBeNull();
   });
-  it('preserves the exact unsent draft and classification when native disclosure is declined', async () => {
+  it('preserves the exact unsent draft when native disclosure is declined', async () => {
     const fake = fakeBridge(); vi.mocked(fake.bridge.sendMessage).mockRejectedValue('disclosure_denied');
     const message = '  A synthetic draft\nwith exact spacing and café 🦊  ';
     render(<App bridge={fake.bridge}/>); await ready(); await prepare(message);
@@ -253,7 +253,7 @@ describe('Aster v0.2 renderer journeys (T-049/T-060/T-061)', () => {
     await screen.findByText('The native disclosure review was declined. Nothing was sent.');
     await waitFor(() => expect((screen.getByRole('button', { name: 'Send message' }) as HTMLButtonElement).disabled).toBe(false));
     expect((screen.getByRole('textbox', { name: 'Message for Aster' }) as HTMLTextAreaElement).value).toBe(message);
-    expect(screen.getByLabelText('Content classification').textContent).toBe('Synthetic');
+    expect(screen.queryByLabelText('Content classification')).toBeNull();
     expect([...fake.records.values()][0].entries).toEqual([]);
     expect(document.querySelector('.message-text')).toBeNull();
     expect(fake.bridge.sendMessage).toHaveBeenCalledOnce();
@@ -278,14 +278,14 @@ describe('Aster v0.2 renderer journeys (T-049/T-060/T-061)', () => {
     await userEvent.keyboard('{Escape}');
     const newerDraft = '  A different draft after completion  ';
     await prepare(newerDraft);
-    await selectClassification('public_eligible');
+
     await act(async () => {
       if (receipt === 'accepted') resolveSend!({ requestId: input.requestId, accepted: true });
       else rejectSend!(new Error('Private provider body'));
       await Promise.resolve();
     });
     expect((screen.getByRole('textbox', { name: 'Message for Aster' }) as HTMLTextAreaElement).value).toBe(newerDraft);
-    expect(screen.getByLabelText('Content classification').textContent).toBe('Eligible public');
+    expect(screen.queryByLabelText('Content classification')).toBeNull();
     expect(screen.getByText('Response completed')).toBeTruthy();
     expect(screen.queryByText(/Private provider|request was not accepted|Response failed/)).toBeNull();
     expect(fake.bridge.sendMessage).toHaveBeenCalledOnce();
@@ -300,6 +300,8 @@ describe('Aster v0.2 renderer journeys (T-049/T-060/T-061)', () => {
   });
   it.each([
     ['meta_authentication_failed', /OpenAI did not accept the credential\. Check the key through the native Windows settings/],
+    ['openai_spend_limit_exceeded', /OpenAI blocked the request at a configured spending limit/],
+    ['legacy_conversation_read_only', /This earlier conversation is local-only/],
     ['meta_rate_limited', /OpenAI rate-limited the request\. No automatic retry occurred/],
     ['data_admission_denied', /The message or prior conversation failed provider data admission/],
     ['contributor_terms_required', /Review the current OpenAI data use and account eligibility/],
@@ -331,7 +333,7 @@ describe('Aster v0.2 renderer journeys (T-049/T-060/T-061)', () => {
     const fake = fakeBridge(); render(<App bridge={fake.bridge}/>); await ready(); await prepare('é'.repeat(16384));
     const area = screen.getByRole('textbox', { name: 'Message for Aster' }) as HTMLTextAreaElement;
     fireEvent.change(area, { target: { value: 'é'.repeat(16385) } }); expect(area.value).toHaveLength(16385);
-    expect((screen.getByRole('button', { name: 'Send message' }) as HTMLButtonElement).disabled).toBe(true); expect(screen.getByText(/32,770.*message too long/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Send message' }) as HTMLButtonElement).disabled).toBe(true); expect(screen.getByText(/Message is too long/)).toBeTruthy();
   });
   it('implements local menus, traps modal focus, restores it and blocks behind-dialogue shortcuts', async () => {
     const fake = fakeBridge(); const user = userEvent.setup(); render(<App bridge={fake.bridge}/>); await ready();

@@ -1,6 +1,4 @@
 import { vi } from 'vitest';
-import { screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { DEFAULT_MODEL, type AppStatus, type Bridge, type Conversation, type StreamEvent } from './types';
 
 export const baseline: AppStatus = {
@@ -12,11 +10,6 @@ export const baseline: AppStatus = {
   availability: 'ready', contributor: { termsRevision: 'openai-luna-std-2026-12-02', accepted: true, eligible: true }, historyAvailable: true,
   budget: { accountId: 'a'.repeat(32), pending: [], configured: true, period: '2026-10', limitNanoGbp: '89000000000', spentNanoGbp: '0', reservedNanoGbp: '0', remainingNanoGbp: '89000000000', warningLevel: 0, limitReached: false, monthResetsAt: 1793491200, monthlyPolicy: { limitPence: 8900, firstRemainingBps: 1000, secondRemainingBps: 500, taxBps: 2000 }, fiscalProfileConfigured: true, requiresReconciliation: false, configurationExpiresAt: 1790964000, configurationMaxUntil: 1796515200 },
 };
-export async function selectClassification(value: 'synthetic' | 'public_eligible') {
-  await userEvent.click(screen.getByRole('button', { name: 'Reasoning effort' }));
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Classify content' }));
-  await userEvent.click(screen.getByRole('menuitemradio', { name: value === 'synthetic' ? 'Synthetic' : 'Eligible public' }));
-}
 export function saved(id: string, title: string, updatedAt = 1): Conversation {
   return { id, title, updatedAt, entries: [{ id: `${id}_u`, role: 'user', content: title, requestId: `${id}_r`, state: 'completed' }, { id: `${id}_a`, role: 'assistant', content: `Reply for ${id}`, requestId: `${id}_r`, state: 'completed' }] };
 }

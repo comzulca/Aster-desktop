@@ -1,8 +1,10 @@
 # Set up and use Aster Desktop
 
+> For the v0.2.5.6_Fixed draft candidate, read the [candidate and Luna activation notes](qa/V0256-FIXED-CANDIDATE.md). Historical installer receipts below identify earlier source revisions, not this candidate.
+
 ## Luna engineering candidate
 
-Use the Luna instructions if **About Aster** identifies a build from the Luna candidate. Do not identify a build by the version or installer filename alone: the project retains the package version `0.2.5+2` and Windows version 0.2.5.2. A diagnostic installer from a pull request normally identifies the test-merge checkout, not the pull request branch head.
+Use the Luna instructions if **About Aster** identifies a build from the Luna candidate. Do not identify a build by the version or installer filename alone: the earlier Luna engineering build used `0.2.5+2` and Windows version 0.2.5.2; the v0.2.5.6_Fixed candidate uses `0.2.5+6` and Windows version 0.2.5.6. A diagnostic installer from a pull request normally identifies the test-merge checkout, not the pull request branch head.
 
 1. Use the [4 December main build and checksums](ENGINEERING-STATUS.md#4-december-2026-luna-engineering-build) for PR #122, or pick the exact GitHub Actions run for another revision. Automatic startup release discovery is disabled in the default engineering profile. Verify the artifact and extracted executable against their own checksums. Follow the [Windows prerequisites](BUILDING.md#windows-setup-prerequisite), then record the full source commit and build type in **Help → About Aster**. A green workflow or unsigned engineering artifact does not replace installation or live acceptance.
 2. Leave provider credentials unset for local QA. The default profile shows **GPT-6 Luna · Standard**, but live model access is disabled. New chat attachments and automatic context compaction are unavailable. Test Projects, local dictation and other local features with synthetic data; these checks do not send chat requests.
@@ -17,7 +19,7 @@ This guide covers 0.2.5.2 engineering source including the dictation and credent
 
 ## Dictate a draft
 
-Select the microphone beside the reasoning selector and approve the native microphone prompt. Speak into the default Windows input device. Select **Finish dictation** to transcribe. Capture is limited to 30 seconds. Review the text in the composer before classifying and sending it. Dictation uses the bundled multilingual CPU model and works independently of Meta authentication.
+Select the microphone beside the reasoning selector and approve the native microphone prompt. Speak into the default Windows input device. Select **Finish dictation** to transcribe. Capture is limited to 30 seconds. Review the text in the composer before sending it. Dictation uses the bundled multilingual CPU model and works independently of Meta authentication.
 
 Windows desktop microphone access and the x64 Microsoft Visual C++ runtime, including VCOMP140.dll, are required.
 

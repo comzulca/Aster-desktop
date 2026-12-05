@@ -42,25 +42,24 @@ describe('local dictation', () => {
     expect(fake.bridge.finishSpeechCapture).toHaveBeenCalledWith(id);
     await fake.result('extra words');
     expect(draft().value).toBe('Synthetic typed draft extra words');
-    expect(screen.getByLabelText('Content classification').textContent).toBe('Not classified');
+    expect(screen.queryByLabelText('Content classification')).toBeNull();
     expect(fake.bridge.createConversation).not.toHaveBeenCalled();
     expect(fake.bridge.sendMessage).not.toHaveBeenCalled();
     expect(fake.bridge.verifyCredential).not.toHaveBeenCalled();
   });
 
-  it('blocks Enter during dictation and requires a new classification for the resulting draft', async () => {
+  it('blocks Enter during dictation and never submits the resulting draft automatically', async () => {
     const fake = speechFixture();
     render(<App bridge={fake.bridge}/>);
     await screen.findByText('Ready for separately reviewed requests.');
     write('Typed');
-    await userEvent.click(within(screen.getByRole('group', { name: 'Classify this draft' })).getByRole('button', { name: 'Synthetic' }));
     expect(button('Send message').disabled).toBe(false);
     await userEvent.click(button('Dictate message'));
     fireEvent.keyDown(draft(), { key: 'Enter' });
     expect(button('Send message').disabled).toBe(true);
     await fake.result('spoken');
     expect(draft().value).toBe('Typed spoken');
-    expect(button('Send message').disabled).toBe(true);
+    expect(button('Send message').disabled).toBe(false);
     expect(fake.bridge.sendMessage).not.toHaveBeenCalled();
   });
 
@@ -85,7 +84,6 @@ describe('local dictation', () => {
     render(<App bridge={fake.bridge}/>);
     await screen.findByText('Ready for separately reviewed requests.');
     write('Keep typed text');
-    await userEvent.click(button('Synthetic'));
     await userEvent.click(button('Dictate message'));
     await userEvent.click(button('Cancel dictation'));
     expect(button('Stopping dictation').disabled).toBe(true);
@@ -130,7 +128,6 @@ describe('local dictation', () => {
     render(<App bridge={fake.bridge}/>);
     await screen.findByText('Ready for separately reviewed requests.');
     write('Keep typed text');
-    await userEvent.click(button('Synthetic'));
     await userEvent.click(button('Dictate message'));
     await userEvent.click(button('Finish dictation'));
     const warning = await screen.findByRole('button', { name: 'Microphone stop unconfirmed' });
@@ -235,7 +232,6 @@ describe('local dictation', () => {
     expect(draft().value).toBe('Keep this text');
     expect(button('Microphone release unconfirmed').disabled).toBe(true);
     write('Still editable');
-    await userEvent.click(button('Synthetic'));
     expect(button('Send message').disabled).toBe(false);
   });
   it('keeps a malformed terminal reply from clearing the microphone warning', async () => {
@@ -259,17 +255,19 @@ describe('external and partially saved Windows credentials', () => {
     await screen.findByText('OpenAI reached the output limit before returning visible text. Try a shorter request or a lower reasoning effort.');
     expect(fake.bridge.sendMessage).not.toHaveBeenCalled();
   });
-  it('requires a fresh classification when an already classified draft is edited', async () => {
+  it('sends only the edited draft to the native review without a UI classification', async () => {
     const fake = fakeBridge();
     render(<App bridge={fake.bridge}/>);
     await screen.findByText('Ready for separately reviewed requests.');
-    write('Synthetic');
-    await userEvent.click(button('Synthetic'));
+    write('First draft');
     expect(button('Send message').disabled).toBe(false);
     write('Changed content');
-    fireEvent.keyDown(draft(), { key: 'Enter' });
-    expect(button('Send message').disabled).toBe(true);
     expect(fake.bridge.sendMessage).not.toHaveBeenCalled();
+    fireEvent.keyDown(draft(), { key: 'Enter' });
+    await waitFor(() => expect(fake.bridge.sendMessage).toHaveBeenCalledOnce());
+    const [input] = vi.mocked(fake.bridge.sendMessage).mock.calls[0];
+    expect(input.message).toBe('Changed content');
+    expect(input).not.toHaveProperty('dataClass');
   });
   it('rereads the saved state even when the verification action fails after storage', async () => {
     const fake = fakeBridge(absent);

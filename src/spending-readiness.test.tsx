@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
-import { baseline, fakeBridge, selectClassification } from './test-fixtures';
+import { baseline, fakeBridge } from './test-fixtures';
 
 const now = Date.parse('2026-11-05T20:33:00Z');
 const maximum = Date.parse('2026-12-06T00:00:00Z') / 1000;
@@ -76,7 +76,7 @@ describe('recurring monthly spending', () => {
     expect((dialog.getByLabelText('Monthly limit (£)') as HTMLInputElement).value).toBe('120');
     expect(fake.bridge.sendMessage).not.toHaveBeenCalled();
   });
-  it('enables Send only after host activation and separate explicit classification', async () => {
+  it('enables Send only after host activation, without asking for a content label', async () => {
     const inactive = unconfigured(); let activated = false;
     const fake = fakeBridge(inactive);
     vi.mocked(fake.bridge.configureMonthlyBudget).mockImplementation(async () => { activated = true; return { configured: true }; });
@@ -88,13 +88,11 @@ describe('recurring monthly spending', () => {
     expect(await dialog.findByText('Monthly spending policy saved.')).toBeTruthy();
     await userEvent.click(dialog.getByRole('button', { name: 'Close dialogue' }));
     const send = screen.getByRole('button', { name: 'Send message' }) as HTMLButtonElement;
-    expect(send.disabled).toBe(true);
-    expect(screen.getByText('Classify the complete draft before sending.')).toBeTruthy();
-    await selectClassification('synthetic');
+
     await waitFor(() => expect(send.disabled).toBe(false));
     expect(fake.bridge.sendMessage).not.toHaveBeenCalled();
     await userEvent.click(send); await waitFor(() => expect(fake.bridge.sendMessage).toHaveBeenCalledOnce());
-    expect(vi.mocked(fake.bridge.sendMessage).mock.calls[0][0]).toMatchObject({ message: 'Reply with the synthetic word READY.', dataClass: 'synthetic', reasoningEffort: 'medium' });
+    expect(vi.mocked(fake.bridge.sendMessage).mock.calls[0][0]).toMatchObject({ message: 'Reply with the synthetic word READY.', reasoningEffort: 'medium' });
   });
   it('shows both thresholds as the settled amount rises and blocks provider actions at the cap', async () => {
     const fake = fakeBridge({ ...baseline, budget: {...baseline.budget, warningLevel: 1, spentNanoGbp: '80100000000' } });
@@ -164,9 +162,10 @@ describe('independent explicit billing profile', () => {
   });
   it('explains an empty ready draft without selecting a classification or starting any operation', async () => {
     const fake = fakeBridge(); render(<App bridge={fake.bridge}/>);
-    expect(await screen.findByText('Write a message to enable Send.')).toBeTruthy();
+    await screen.findByText('Ready for separately reviewed requests.');
+    expect(screen.getByRole('button', { name: 'Send message' }).getAttribute('title')).toBe('Write a message to enable Send.');
     expect((screen.getByRole('button', { name: 'Send message' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByLabelText('Content classification').textContent).toBe('Not classified');
+    expect(screen.queryByLabelText('Content classification')).toBeNull();
     expect(fake.bridge.configureBudget).not.toHaveBeenCalled(); expect(fake.bridge.sendMessage).not.toHaveBeenCalled();
   });
 });

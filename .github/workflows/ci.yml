@@ -216,6 +216,16 @@ jobs:
         run: |
           cargo check --manifest-path src-tauri/Cargo.toml --locked --all-targets
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile-check the Luna qualification profile (no credentials or requests)
+        run: |
+          cargo check --manifest-path src-tauri/Cargo.toml --locked --all-targets --features luna-live-acceptance
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $qualification = @(& cargo test --manifest-path src-tauri/Cargo.toml --locked --features luna-live-acceptance --lib tests::luna_provider_operations_require_the_separate_qualification_build --color never -- --exact 2>&1)
+          $qualificationExit = $LASTEXITCODE
+          $qualification | Write-Output
+          if ($qualificationExit -ne 0 -or ($qualification -join "`n") -cnotmatch '(?m)^test tests::luna_provider_operations_require_the_separate_qualification_build \.\.\. ok\r?$') {
+            throw 'The exact Luna opt-in contract regression did not execute and pass.'
+          }
       - name: Deny Rust Clippy warnings
         run: |
           cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
@@ -501,11 +511,11 @@ jobs:
           $candidates = @(Get-ChildItem -LiteralPath src-tauri/target/release/bundle/nsis -File -Filter '*-setup.exe' -ErrorAction Stop)
           if ($candidates.Count -ne 1 -or $candidates[0].Length -le 0) { throw 'Expected exactly one nonempty NSIS setup executable.' }
           $installer = $candidates[0]
-          if ($installer.Name -cne 'Aster Desktop_0.2.5+2_x64-setup.exe') { throw 'NSIS installer filename/version/architecture is not the reviewed engineering-package identity.' }
+          if ($installer.Name -cne 'Aster Desktop_0.2.5+6_x64-setup.exe') { throw 'NSIS installer filename/version/architecture is not the reviewed engineering-package identity.' }
           $installerVersion = $installer.VersionInfo
           if ($installerVersion.ProductMajorPart -ne 0 -or $installerVersion.ProductMinorPart -ne 2 -or
-              $installerVersion.ProductBuildPart -ne 5 -or $installerVersion.ProductPrivatePart -ne 2) {
-            throw 'NSIS numeric product version is not v0.2.5.2.'
+              $installerVersion.ProductBuildPart -ne 5 -or $installerVersion.ProductPrivatePart -ne 6) {
+            throw 'NSIS numeric product version is not v0.2.5.6.'
           }
           function Get-AsterBuilderResourceInventory {
             # Exact original inert ZIP-member identities; no manifest-defined replacements.

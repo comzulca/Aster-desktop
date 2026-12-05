@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
-import { fakeBridge, saved, selectClassification } from './test-fixtures';
+import { fakeBridge, saved } from './test-fixtures';
 afterEach(cleanup);
 async function ready() { await screen.findByText('Ready for separately reviewed requests.'); }
 async function menu(name: string, item: string) { await userEvent.click(screen.getByRole('button', { name })); await userEvent.click(screen.getByRole('menuitem', { name: item })); }
@@ -22,16 +22,16 @@ describe('v0.2.1 menus/caption/quit integration (T-064/T-066/T-067/T-068/T-070)'
     for (let i = 0; i < 7; i++) fireEvent.keyDown(window, { key: '-', ctrlKey: true });
     expect(shell.style.zoom).toBe('0.8'); expect(shell.style.width).toBe('100%'); expect(shell.style.height).toBe('100%');
   });
-  it('preserves unsent drafts across saved chat navigation and clears content classification', async () => {
+  it('preserves unsent drafts across saved chat navigation without classifying them', async () => {
     const fake = fakeBridge(undefined, [saved('first', 'First', 2), saved('second', 'Second', 1)]);
     render(<App bridge={fake.bridge}/>); await screen.findByText('Reply for first');
     fireEvent.change(screen.getByRole('textbox', { name: 'Message for Aster' }), { target: { value: 'First unsent' } });
-    await selectClassification('synthetic');
+
     await menu('View', 'Next Chat'); await screen.findByText('Reply for second');
     fireEvent.change(screen.getByRole('textbox', { name: 'Message for Aster' }), { target: { value: 'Second unsent' } });
     await menu('View', 'Previous Chat'); await screen.findByText('Reply for first');
     expect((screen.getByRole('textbox', { name: 'Message for Aster' }) as HTMLTextAreaElement).value).toBe('First unsent');
-    expect(screen.getByLabelText('Content classification').textContent).toBe('Not classified');
+    expect(screen.queryByLabelText('Content classification')).toBeNull();
     expect(fake.bridge.sendMessage).not.toHaveBeenCalled();
   });
   it('uses default-cancel quit review for drafts and routes native close to it', async () => {
@@ -67,7 +67,7 @@ describe('v0.2.1 menus/caption/quit integration (T-064/T-066/T-067/T-068/T-070)'
   });
   it('uses guarded caption actions and refuses unavailable or failed native window operations', async () => {
     const fake = fakeBridge(); render(<App bridge={fake.bridge}/>); await ready();
-    expect(screen.getByRole('img', { name: 'English (United Kingdom)' }).closest('.captionbar')).toBeTruthy();
+    expect(screen.queryByRole('img', { name: 'English (United Kingdom)' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Minimise window' }));
     await waitFor(() => expect(fake.bridge.windowAction).toHaveBeenCalledWith({ action: 'minimise' }));
     await userEvent.click(screen.getByRole('button', { name: 'Maximise window' })); await waitFor(() => expect(fake.bridge.windowAction).toHaveBeenCalledWith({ action: 'toggle_maximise' }));
