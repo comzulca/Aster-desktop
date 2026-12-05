@@ -994,6 +994,52 @@ fn get_release_check_status(
     Ok(host.release_lifecycle.check_status())
 }
 
+// Presentation readiness only. Sending still independently revalidates every
+// gate under its native review and durable reservation.
+struct LunaReadiness {
+    windows: bool,
+    live_build: bool,
+    stores_available: bool,
+    active: bool,
+    version_current: bool,
+    limit_reached: bool,
+    key_configured: bool,
+    validation: ValidationState,
+    terms_accepted: bool,
+    requires_reconciliation: bool,
+    budget_configured: bool,
+}
+
+impl LunaReadiness {
+    fn availability(&self, permits_quote: impl FnOnce() -> bool) -> &'static str {
+        if !self.windows {
+            "unsupported"
+        } else if !self.live_build {
+            "qualification_required"
+        } else if !self.stores_available {
+            "attention_required"
+        } else if self.active {
+            "busy"
+        } else if !self.version_current {
+            "version_expired"
+        } else if self.limit_reached {
+            "budget_limit_reached"
+        } else if !self.key_configured || self.validation != ValidationState::Valid {
+            "needs_credential"
+        } else if !self.terms_accepted {
+            "needs_terms"
+        } else if self.requires_reconciliation {
+            "attention_required"
+        } else if !self.budget_configured {
+            "needs_budget"
+        } else if !permits_quote() {
+            "attention_required"
+        } else {
+            "ready"
+        }
+    }
+}
+
 #[tauri::command]
 fn get_app_status(window: WebviewWindow, host: State<'_, Host>) -> Result<AppStatus, String> {
     trusted(&window)?;
@@ -1024,31 +1070,20 @@ fn get_app_status(window: WebviewWindow, host: State<'_, Host>) -> Result<AppSta
             .unwrap_or(ValidationState::Unavailable)
     });
     let writable = p.history.can_append_request().unwrap_or(false) && p.budget.can_append_request();
-    let availability = if !cfg!(windows) {
-        "unsupported"
-    } else if !LUNA_LIVE_CONFIGURED {
-        "qualification_required"
-    } else if !history_available || !credential_available || !writable {
-        "attention_required"
-    } else if active {
-        "busy"
-    } else if host.release_lifecycle.require_current(time).is_err() {
-        "version_expired"
-    } else if budget.limit_reached {
-        "budget_limit_reached"
-    } else if !configured || credential_validation != ValidationState::Valid {
-        "needs_credential"
-    } else if !contributor.accepted {
-        "needs_terms"
-    } else if budget.requires_reconciliation {
-        "attention_required"
-    } else if !budget.configured {
-        "needs_budget"
-    } else if p.budget.review_luna_charge(time).is_err() {
-        "attention_required"
-    } else {
-        "ready"
-    };
+    let availability = LunaReadiness {
+        windows: cfg!(windows),
+        live_build: LUNA_LIVE_CONFIGURED,
+        stores_available: history_available && credential_available && writable,
+        active,
+        version_current: host.release_lifecycle.require_current(time).is_ok(),
+        limit_reached: budget.limit_reached,
+        key_configured: configured,
+        validation: credential_validation,
+        terms_accepted: contributor.accepted,
+        requires_reconciliation: budget.requires_reconciliation,
+        budget_configured: budget.configured,
+    }
+    .availability(|| p.budget.review_luna_charge(time).is_ok());
     Ok(AppStatus {
         protocol_version: APP_STATUS_PROTOCOL,
         policy_version: POLICY_VERSION,
@@ -1115,6 +1150,7 @@ async fn configure_meta_credential(
     let guard = host.enter_native_dialog()?;
     host.idle()?;
     require_luna_live_build()?;
+    require_provider_metadata_access(&host)?;
     // No key is read or sent to the WebView; saved history and finances survive.
     let hwnd = owner(&window)?;
     let worker_lease = guard.worker_lease();
@@ -1161,11 +1197,13 @@ fn require_valid_credential(host: &Host) -> Result<(), String> {
         .map_err(str::to_owned)
 }
 
-fn require_provider_metadata_budget(host: &Host) -> Result<(), String> {
+fn require_provider_metadata_access(host: &Host) -> Result<(), String> {
+    let time = now()?;
+    host.release_lifecycle.require_current(time)?;
     let mut state = host.persistent.lock().map_err(|_| "state_unavailable")?;
     if !persistent(&mut state)?
         .budget
-        .permits_provider_metadata(now()?)
+        .permits_provider_metadata(time)
         .map_err(code)?
     {
         return Err("budget_limit_reached".into());
@@ -1185,7 +1223,7 @@ async fn verify_credential_inner(
             state: ValidationState::Missing,
         });
     }
-    require_provider_metadata_budget(host)?;
+    require_provider_metadata_access(host)?;
     if !review(window, operation(serde_json::json!({
         "operation":"Verify configured OpenAI API credential",
         "destination":luna::MODEL_ENDPOINT,
@@ -1204,7 +1242,7 @@ async fn verify_credential_inner(
     if !previous_identity_known && !identity_already_reset {
         invalidate_identity_context(host)?;
     }
-    require_provider_metadata_budget(host)?;
+    require_provider_metadata_access(host)?;
     let result = luna::verify_registered_model(key.clone()).await;
     // A concurrent external credential edit cannot validate different bytes.
     let current = host.credentials.read_configured().map_err(|e| e.code())?;

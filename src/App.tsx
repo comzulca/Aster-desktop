@@ -1172,9 +1172,25 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
   const availability = hostState === 'checking' ? 'Checking the native host…' : hostState === 'unavailable' ? 'Native host unavailable or incompatible.' : status ? availabilityText[status.availability] : 'Unavailable';
   const credentialGuidance = status?.availability === 'qualification_required'
     ? 'Live GPT-6 Luna access is disabled in this engineering build. No API key is required.'
+    : status?.availability === 'unsupported'
+    ? 'OpenAI key setup requires the native Windows host.'
     : status?.credentialAvailable === false
     ? 'Aster could not read Windows Credential Manager. Check access under your Windows account, then return to Aster to refresh.'
     : status ? credentialText[status.credentialValidation] : 'The native credential status is unavailable.';
+  const openAICredentialSetupAllowed = Boolean(status?.credentialAvailable &&
+    status.availability !== 'qualification_required' && status.availability !== 'unsupported' &&
+    !versionExpired && !status.budget.limitReached);
+  const openAISetupStep = status?.availability === 'needs_credential'
+    ? status.credentialValidation === 'invalid' ? 'Next: replace the key in the native Windows dialogue.'
+      : status.configured ? 'Next: retry validation in Windows.'
+        : 'Start by setting up your OpenAI API key in Windows.'
+    : status?.availability === 'needs_terms' ? 'Next: review OpenAI data use and eligibility in Windows.'
+    : status?.availability === 'needs_budget' ? 'Next: review the provider billing profile and monthly spending policy.'
+    : status?.availability === 'budget_limit_reached' ? availabilityText.budget_limit_reached
+    : status?.availability === 'attention_required' && status.budget.requiresReconciliation
+      ? 'Next: review pending charges before sending.'
+    : status?.availability === 'ready' ? 'Chat is ready. Sending a message still requires your separate review in Windows.'
+    : null;
   const compactCredentialPrompt = hostState === 'ready' && status?.availability === 'needs_credential' &&
     !draft && !entries.length && !attachments.length && !notice && !speechActive && !locked &&
     !status.budget.warningLevel && !status.budget.limitReached;
@@ -1312,8 +1328,20 @@ export function App({ bridge = nativeBridge }: { bridge?: Bridge }) {
         <section hidden={settingsTab !== 'customize'} className="settings-section"><h3>Addons workspace</h3><p>Skills and Plugins have a full-page local workspace. Opening it preserves the chat, its draft and temporary attachments. Personalization stays separately in Settings and is never used to generate a package.</p><p>Save or clear any changed Personalization before opening Addons. Alternatively, explicitly close Settings to discard unsaved profile edits, then reopen it. A local profile change in progress must finish first.</p><button className="primary-action" disabled={locked || profileNavigationBlocked || workspace === 'customize'} onClick={openCustomize}>Open Addons workspace</button></section>
         <section hidden={settingsTab !== 'about'} className="settings-section"><h3>About Aster</h3><BuildIdentity/><p>Native, installed and live acceptance remain separate.</p><p>Personalization is exclusively local. Skills and imported plugins are inert instructions, not permissions. Context compaction is not available until its provider accounting and migration are qualified.</p><p>The owner-reported flicker remains under investigation. Startup delays are not evidence of a cure.</p><RenderingDiagnostics bridge={bridge}/></section>
         <div hidden={settingsTab !== 'usage'}>
+        {openAISetupStep && <section className="settings-section"><h3>OpenAI chat setup</h3><p role="status">{openAISetupStep}</p>{status?.availability === 'ready' && workspace === 'chat' && <button type="button" className="primary-action" disabled={locked} onClick={() => {
+          if (isLocked() || statusRef.current?.availability !== 'ready' || dialogStateRef.current !== 'settings') return;
+          dialogOpener.current = draftRef.current;
+          closeDialog();
+        }}>Return to chat</button>}</section>}
         <section className="settings-section"><h3>OpenAI data use and eligibility</h3><p>Terms revision: {status?.contributor.termsRevision ?? 'Unavailable'}. {status?.contributor.accepted ? 'Reviewed locally.' : 'Not yet reviewed.'} {status?.contributor.eligible ? 'Owner eligibility declaration recorded.' : 'Eligibility unconfirmed.'}</p><p>OpenAI processes the reviewed request. Request storage is disabled, but that does not promise zero provider retention. Sensitive, personal and confidential content is prohibited.</p><p>This engineering build makes no automatic release discovery request.</p><button className="primary-action" disabled={locked || !status || status.availability === 'qualification_required' || versionExpired} onClick={() => void nativeAction(() => bridge.acceptContributorTerms(), 'The OpenAI data use or eligibility review was not accepted.')}>Review terms and eligibility in Windows</button></section>
-        <section className="settings-section"><h3>OpenAI credential</h3><p>{credentialGuidance}</p>{status?.credentialAvailable && status.availability !== 'qualification_required' && <p>Enter the key only in the native Windows dialogue below, then select Validate key in Windows. Never paste a key into chat.</p>}<div className="settings-actions"><button className="primary-action" disabled={locked || !status?.credentialAvailable || status.availability === 'qualification_required' || versionExpired} onClick={() => void nativeAction(() => bridge.configureCredential(), 'The credential could not be configured. Check the native Windows dialogue.')}>{status?.availability === 'qualification_required' ? 'Live provider unavailable' : !status?.credentialAvailable ? 'Credential store unavailable' : status.configured ? 'Change key in Windows' : 'Set up key in Windows'}</button><button className="secondary-action" disabled={locked || Boolean(status?.budget.limitReached) || !status?.configured || status.availability === 'qualification_required' || versionExpired || !bridge.verifyCredential} onClick={() => void nativeAction(() => bridge.verifyCredential!(), 'Key validation could not be completed. The existing key was not labelled invalid.')}>Validate key in Windows</button><button className="secondary-action" disabled={locked || !status?.configured} onClick={() => void nativeAction(() => bridge.removeCredential(), 'The credential was not removed. Check the native confirmation.')}>Remove key…</button></div></section>
+        <section className="settings-section"><h3>OpenAI credential</h3><p>{credentialGuidance}</p>
+          {openAICredentialSetupAllowed && <p>Enter the key only in the native Windows dialogue. Aster will then ask for permission to verify model access. This does not send a chat message. Never paste a key into chat.</p>}
+          <div className="settings-actions">
+            <button className="primary-action" disabled={locked || !openAICredentialSetupAllowed} onClick={() => void nativeAction(() => bridge.configureCredential(), 'The credential could not be configured. Check the native Windows dialogue.')}>{status?.availability === 'qualification_required' || status?.availability === 'unsupported' ? 'Live provider unavailable' : !status?.credentialAvailable ? 'Credential store unavailable' : status.configured ? 'Change key in Windows' : 'Set up key in Windows'}</button>
+            {status?.credentialValidation !== 'valid' && <button className="secondary-action" disabled={locked || !openAICredentialSetupAllowed || !status?.configured || !bridge.verifyCredential} onClick={() => void nativeAction(() => bridge.verifyCredential!(), 'Key validation could not be completed. The existing key was not labelled invalid.')}>Validate key in Windows</button>}
+            <button className="secondary-action" disabled={locked || !status?.configured} onClick={() => void nativeAction(() => bridge.removeCredential(), 'The credential was not removed. Check the native confirmation.')}>Remove key…</button>
+          </div>
+        </section>
         <section className="settings-section usage-billing">
           <h3>Provider billing profile</h3>
           <p>{status?.budget.fiscalProfileConfigured && status.budget.configurationExpiresAt != null
