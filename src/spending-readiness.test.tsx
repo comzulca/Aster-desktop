@@ -106,7 +106,9 @@ describe('recurring monthly spending', () => {
     expect(await screen.findByText(/Provider calls resume no earlier than the next London calendar month/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Send message' }) as HTMLButtonElement).disabled).toBe(true);
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    expect((screen.getByRole('button', { name: 'Validate key in Windows' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Validate key in Windows' })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Change key in Windows' }).disabled).toBe(true);
+    expect(fake.bridge.configureCredential).not.toHaveBeenCalled();
     expect(fake.bridge.sendMessage).not.toHaveBeenCalled();
     expect(fake.bridge.verifyCredential).not.toHaveBeenCalled();
   });

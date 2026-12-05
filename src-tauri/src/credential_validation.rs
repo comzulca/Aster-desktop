@@ -272,6 +272,132 @@ mod tests {
             .unwrap();
         CredentialValidation::restore(store).unwrap()
     }
+    fn readiness(validation: ValidationState) -> crate::LunaReadiness {
+        crate::LunaReadiness {
+            windows: true,
+            live_build: true,
+            stores_available: true,
+            active: false,
+            version_current: true,
+            limit_reached: false,
+            key_configured: true,
+            validation,
+            terms_accepted: true,
+            requires_reconciliation: false,
+            budget_configured: true,
+        }
+    }
+
+    #[test]
+    fn one_successful_metadata_verification_unlocks_ready_without_a_second_check() {
+        let mut proof = empty();
+        assert_eq!(
+            readiness(proof.state(Some(KEY))).availability(|| true),
+            "needs_credential"
+        );
+        // Simulate the native-reviewed exact-model metadata receipt offline.
+        assert_eq!(proof.begin_verification(KEY), Ok(false));
+        assert_eq!(
+            proof.finish_verification(KEY, Some(KEY), Ok(())),
+            Ok(ValidationState::Valid)
+        );
+        assert_eq!(proof.require(KEY), Ok(()));
+        assert_eq!(
+            readiness(proof.state(Some(KEY))).availability(|| true),
+            "ready"
+        );
+        assert_eq!(
+            readiness(proof.state(Some("different-offline-fixture"))).availability(|| true),
+            "needs_credential"
+        );
+    }
+
+    #[test]
+    fn verified_key_never_overrides_luna_readiness_guards() {
+        use crate::LunaReadiness;
+        for (state, expected) in [
+            (
+                LunaReadiness {
+                    windows: false,
+                    ..readiness(ValidationState::Valid)
+                },
+                "unsupported",
+            ),
+            (
+                LunaReadiness {
+                    live_build: false,
+                    ..readiness(ValidationState::Valid)
+                },
+                "qualification_required",
+            ),
+            (
+                LunaReadiness {
+                    stores_available: false,
+                    ..readiness(ValidationState::Valid)
+                },
+                "attention_required",
+            ),
+            (
+                LunaReadiness {
+                    active: true,
+                    ..readiness(ValidationState::Valid)
+                },
+                "busy",
+            ),
+            (
+                LunaReadiness {
+                    version_current: false,
+                    ..readiness(ValidationState::Valid)
+                },
+                "version_expired",
+            ),
+            (
+                LunaReadiness {
+                    limit_reached: true,
+                    ..readiness(ValidationState::Valid)
+                },
+                "budget_limit_reached",
+            ),
+            (
+                LunaReadiness {
+                    key_configured: false,
+                    ..readiness(ValidationState::Valid)
+                },
+                "needs_credential",
+            ),
+            (
+                LunaReadiness {
+                    terms_accepted: false,
+                    ..readiness(ValidationState::Valid)
+                },
+                "needs_terms",
+            ),
+            (
+                LunaReadiness {
+                    requires_reconciliation: true,
+                    ..readiness(ValidationState::Valid)
+                },
+                "attention_required",
+            ),
+            (
+                LunaReadiness {
+                    budget_configured: false,
+                    ..readiness(ValidationState::Valid)
+                },
+                "needs_budget",
+            ),
+        ] {
+            assert_eq!(
+                state.availability(|| panic!("No quote should be needed")),
+                expected
+            );
+        }
+        assert_eq!(
+            readiness(ValidationState::Valid).availability(|| false),
+            "attention_required"
+        );
+    }
+
     #[test]
     fn syntax_and_renderer_cannot_make_authentication_proof() {
         let proof = empty();

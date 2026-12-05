@@ -7,7 +7,7 @@ param(
     [Parameter(Mandatory = $true)][ValidatePattern('^[0-9]+$')][string]$ExpectedRunId,
     [Parameter(Mandatory = $true)][ValidatePattern('^[1-9][0-9]*$')][string]$ExpectedRunAttempt,
     [Parameter(Mandatory = $true)][string]$Destination,
-    [ValidateSet('0.2.5', '0.2.5+1', '0.2.5+2', '0.2.5+6')][string]$ExpectedInstallerVersion = '0.2.5+6',
+    [ValidateSet('0.2.5', '0.2.5+1', '0.2.5+2', '0.2.5+6', '0.2.5+7')][string]$ExpectedInstallerVersion = '0.2.5+7',
     [Parameter(Mandatory = $true, ParameterSetName = 'DiagnosticPullRequest')]
     [ValidatePattern('^[1-9][0-9]*$')][string]$DiagnosticPullRequestNumber
 )
