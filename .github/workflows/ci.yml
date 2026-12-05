@@ -220,11 +220,19 @@ jobs:
         run: |
           cargo check --manifest-path src-tauri/Cargo.toml --locked --all-targets --features luna-live-acceptance
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $qualification = @(& cargo test --manifest-path src-tauri/Cargo.toml --locked --features luna-live-acceptance --lib tests::luna_provider_operations_require_the_separate_qualification_build --color never -- --exact 2>&1)
-          $qualificationExit = $LASTEXITCODE
-          $qualification | Write-Output
-          if ($qualificationExit -ne 0 -or ($qualification -join "`n") -cnotmatch '(?m)^test tests::luna_provider_operations_require_the_separate_qualification_build \.\.\. ok\r?$') {
-            throw 'The exact Luna opt-in contract regression did not execute and pass.'
+          $qualificationTests = @(
+            'tests::luna_provider_operations_require_the_separate_qualification_build',
+            'credential_validation::tests::one_successful_metadata_verification_unlocks_ready_without_a_second_check',
+            'credential_validation::tests::verified_key_never_overrides_luna_readiness_guards'
+          )
+          foreach ($testName in $qualificationTests) {
+            $qualification = @(& cargo test --manifest-path src-tauri/Cargo.toml --locked --features luna-live-acceptance --lib $testName --color never -- --exact 2>&1)
+            $qualificationExit = $LASTEXITCODE
+            $qualification | Write-Output
+            $resultPattern = '(?m)^test ' + [regex]::Escape($testName) + ' \.\.\. ok\r?$'
+            if ($qualificationExit -ne 0 -or ($qualification -join "`n") -cnotmatch $resultPattern) {
+              throw ('The exact offline Luna regression did not execute and pass: ' + $testName)
+            }
           }
       - name: Deny Rust Clippy warnings
         run: |
@@ -511,11 +519,11 @@ jobs:
           $candidates = @(Get-ChildItem -LiteralPath src-tauri/target/release/bundle/nsis -File -Filter '*-setup.exe' -ErrorAction Stop)
           if ($candidates.Count -ne 1 -or $candidates[0].Length -le 0) { throw 'Expected exactly one nonempty NSIS setup executable.' }
           $installer = $candidates[0]
-          if ($installer.Name -cne 'Aster Desktop_0.2.5+6_x64-setup.exe') { throw 'NSIS installer filename/version/architecture is not the reviewed engineering-package identity.' }
+          if ($installer.Name -cne 'Aster Desktop_0.2.5+7_x64-setup.exe') { throw 'NSIS installer filename/version/architecture is not the reviewed engineering-package identity.' }
           $installerVersion = $installer.VersionInfo
           if ($installerVersion.ProductMajorPart -ne 0 -or $installerVersion.ProductMinorPart -ne 2 -or
-              $installerVersion.ProductBuildPart -ne 5 -or $installerVersion.ProductPrivatePart -ne 6) {
-            throw 'NSIS numeric product version is not v0.2.5.6.'
+              $installerVersion.ProductBuildPart -ne 5 -or $installerVersion.ProductPrivatePart -ne 7) {
+            throw 'NSIS numeric product version is not v0.2.5.7.'
           }
           function Get-AsterBuilderResourceInventory {
             # Exact original inert ZIP-member identities; no manifest-defined replacements.

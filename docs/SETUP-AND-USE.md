@@ -1,6 +1,6 @@
 # Set up and use Aster Desktop
 
-> For the v0.2.5.6_Fixed draft candidate, read the [candidate and Luna activation notes](qa/V0256-FIXED-CANDIDATE.md). Historical installer receipts below identify earlier source revisions, not this candidate.
+> For the v0.2.5.7 Alpha candidate, follow the [Windows and Luna acceptance checklist](qa/V0257-ALPHA-CANDIDATE.md). The earlier installer links below are historical, not v0.2.5.7. Do not enter a real key in the unsigned CI installer.
 
 ## Luna engineering candidate
 
