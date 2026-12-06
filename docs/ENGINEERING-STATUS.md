@@ -1,5 +1,23 @@
 # Current engineering status
 
+## 6 December 2026: v0.2.5.7 Alpha engineering build
+
+[PR #125](https://github.com/comzulca/Aster-desktop/pull/125) prepared the Alpha and streamlined the separately gated Luna setup. [PR #126](https://github.com/comzulca/Aster-desktop/pull/126) compacted the composer and lowered the toolbar; [PR #127](https://github.com/comzulca/Aster-desktop/pull/127) removed the transient internal scroll range from the height breakpoint and restored the textarea's visible keyboard focus in forced colours. The latter two changes did not change the version.
+
+| Item | Recorded value |
+| --- | --- |
+| Checked-out source | [`b9b1f3e42bc256d8f1fbc13c259ef7431fec7801`](https://github.com/comzulca/Aster-desktop/commit/b9b1f3e42bc256d8f1fbc13c259ef7431fec7801) |
+| Hosted CI | [Main push run 47685898168](https://github.com/comzulca/Aster-desktop/actions/runs/47685898168), attempt 1, all five jobs passed |
+| Package metadata / Windows product version | `0.2.5+7` / `0.2.5.7` |
+| Windows x64 ZIP | [Actions artifact 16004002840](https://github.com/comzulca/Aster-desktop/actions/runs/47685898168/artifacts/16004002840), expires 20 December 2026 at 19:02:00 UTC |
+| ZIP SHA-256 (GitHub Actions metadata) | `e96517fa2d5ecd17ca626b8f9d7ee813d3fb720e63d95bec280ab3932876fcb6` |
+| Installer | `Aster Desktop_0.2.5+7_x64-setup.exe` (90,579,593 bytes; Authenticode `NotSigned` in CI) |
+| Installer SHA-256 ([CI manifest in packaging log](https://github.com/comzulca/Aster-desktop/actions/runs/47685898168/job/146203341865)) | `e6317bcd628767bff440802fbfb6d32f5b6f47fbafff85e1d47c4e5489d53c34` |
+
+The frontend suite passed 418 tests. The Windows Rust results were 625 passed, zero failed and five ignored in the library suite, plus two passing binary tests. The installer job also ran its packaged synthetic attachment worker cases. The composer fixes were checked in Chromium, including resize with an existing draft and keyboard focus in forced colours at 100% and 150% app zoom. These checks do not establish installed Windows/WebView2 visual behaviour, physical microphone capture, or live-provider qualification.
+
+Hashes are from GitHub metadata and CI; this record does not claim an independent download. The unsigned engineering profile cannot accept an OpenAI key or send live chat requests. Use the [local setup guide](SETUP-AND-USE.md#luna-engineering-candidate) and keep [installed and live acceptance](qa/V0257-ALPHA-CANDIDATE.md) separate. This is not a stable release.
+
 ## 4 December 2026: Luna engineering build
 
 [PR #122](https://github.com/comzulca/Aster-desktop/pull/122) reached `main` at [`7d90f220b5fb0baee290fb04589b3fd2133a9133`](https://github.com/comzulca/Aster-desktop/commit/7d90f220b5fb0baee290fb04589b3fd2133a9133). The [main push run 47424130387](https://github.com/comzulca/Aster-desktop/actions/runs/47424130387), attempt 1, passed all five jobs. The frontend suite passed 403 tests; the default Windows Rust suite reported 616 passed, zero failed and five ignored. The packaged restricted worker passed the synthetic two-page PDF case and the page-limit rejection. The fix preloads the PDF input stream without the WinRT DataWriter activation; it does not replace the Windows renderer.
@@ -123,6 +141,8 @@ Dependency maintenance, 20 November 2026. The source locks the Tauri Rust crate 
 Reconciled 5 November 2026. The previous delivered software snapshot was [`57339a687125a0b1fd8d6cda787649b5a111fa65`](https://github.com/comzulca/Aster-desktop/commit/57339a687125a0b1fd8d6cda787649b5a111fa65), after [PR #68](https://github.com/comzulca/Aster-desktop/pull/68), with [main CI 42081672227, attempt 1](https://github.com/comzulca/Aster-desktop/actions/runs/42081672227). These identities describe the software artifact; later documentation revisions are not a new installer qualification.
 
 ## Capability and evidence matrix
+
+The matrix below preserves earlier engineering evidence, including Meta-era runtime claims. For current Luna Alpha capability and acceptance boundaries, use the [6 December record](#6-december-2026-v0257-alpha-engineering-build) and [current setup](SETUP-AND-USE.md#luna-engineering-candidate).
 
 | Area | Implemented behaviour | Evidence / remaining boundary |
 | --- | --- | --- |

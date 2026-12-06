@@ -3,6 +3,8 @@
 Baseline main revision: `16ffeff9076a5c863c18c9fc36567d132bfdd583`. This is an Alpha candidate, not an official Beta
 announcement or stable release. Windows reports `0.2.5.7`; the package
 metadata uses `0.2.5+7`. Verify the exact source revision in **Help → About Aster**.
+For the current unsigned installer including both composer changes, use the
+[6 December main receipt](../ENGINEERING-STATUS.md#6-december-2026-v0257-alpha-engineering-build); the baseline listed above is the original acceptance-plan baseline, not that installer’s source.
 
 ## First-run acceptance
 
@@ -26,6 +28,23 @@ metadata uses `0.2.5+7`. Verify the exact source revision in **Help → About As
   Do not add network privileges or enable unrelated features for Beta.
 
 The reviewed provider contract is OpenAI’s [GPT-6 Luna model](https://developers.openai.com/api/docs/models/gpt-6-luna) and [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create). Model access from a specific API project still requires validation.
+
+## Installed composer visual acceptance
+
+**Not run in installed WebView2.** Chromium checks for PRs #126 and #127 do
+not replace this exercise. In a disposable Windows profile with no key:
+
+1. Record the artifact identity, Windows display scaling and WebView2 version.
+   Check that the compact composer and its entire toolbar remain in view.
+2. Enter a short multiline synthetic draft. Resize across the compact-height
+   boundary without typing again. Verify the draft and selection survive,
+   there is no new internal scroll range for short lines, and long drafts
+   still scroll. Repeat at 100% and 150% app zoom. Test Windows display
+   scaling separately from Aster's zoom.
+3. In a Windows contrast theme, Tab to **Message for Aster**. Its composer
+   outline should be visible. Move to **Reasoning effort** and check its own
+   indicator. Open the menu and press **Esc** to verify focus returns to its
+   trigger. Do not enter a key or send to a provider for this check.
 
 ## Qualification gates
 
