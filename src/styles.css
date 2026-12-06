@@ -394,7 +394,6 @@
 
   .main-panel .composer textarea {
     min-height: clamp(54px, calc(8.25vw - 8.5px), 90px);
-    padding-bottom: 8px;
   }
 }
 
@@ -440,6 +439,12 @@
     background: Canvas;
     color: CanvasText;
     box-shadow: none;
+  }
+
+  /* Draw focus around the field's container when forced colors suppress the glow. */
+  .main-panel .composer:has(textarea:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
   }
 
   .main-panel .availability {
