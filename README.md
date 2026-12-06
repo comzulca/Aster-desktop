@@ -24,9 +24,11 @@ Full license: [Apache License, Version 2.0](https://www.apache.org/licenses/LICE
 
 A Windows 11 desktop assistant by Computación Zuliana C.A. (COMZULCA), built with Tauri, Rust, React and TypeScript. The trusted native host owns credentials, document custody, exact disclosure review and spending admission.
 
+**Current Windows engineering reference: v0.2.5.7 Alpha** (package metadata `0.2.5+7`). The [6 December main build and checksums](docs/ENGINEERING-STATUS.md#6-december-2026-v0257-alpha-engineering-build) identify the unsigned installer containing PRs [#126](https://github.com/comzulca/Aster-desktop/pull/126) and [#127](https://github.com/comzulca/Aster-desktop/pull/127). Use it for local QA only. No OpenAI key is required or accepted by this engineering profile; it is not a signed Beta or stable release. [Setup and use](docs/SETUP-AND-USE.md#luna-engineering-candidate).
+
 **Earlier Meta engineering reference: 0.2.5.2** (package version `0.2.5+2`). [PR #108](https://github.com/comzulca/Aster-desktop/pull/108) adds the read-only **Refresh Projects** action and shows the exact source commit and build type in **About Aster**. [PR #113](https://github.com/comzulca/Aster-desktop/pull/113) adds the London month refresh and labels the built-in and imported Obsidian skills distinctly. The runtime reference package and its separate ZIP and EXE hashes are in the [2 December engineering build record](docs/ENGINEERING-STATUS.md#2-december-2026-v0252-engineering-build). The [docs-only rebuild](docs/ENGINEERING-STATUS.md#2-december-2026-documentation-only-rebuild) has its own checksums but the same runtime. Installed Windows acceptance and live full-window compaction remain unqualified; this is not a stable release. [Setup and use](docs/SETUP-AND-USE.md) · [Windows acceptance](docs/qa/V0252-WINDOWS-PERSISTENCE-ACCEPTANCE.md).
 
-**Earlier Meta build availability (30 November 2026):** [GitHub Releases](https://github.com/comzulca/Aster-desktop/releases) lists no stable Windows installer. For Luna engineering QA, use the [4 December main build and checksums](docs/ENGINEERING-STATUS.md#4-december-2026-luna-engineering-build), not a file selected only by its version or name.
+**Earlier Meta build availability (30 November 2026):** [GitHub Releases](https://github.com/comzulca/Aster-desktop/releases) did not list a stable Windows installer at that checkpoint. Do not use an earlier engineering artifact as a stable substitute.
 
 [PR #99](https://github.com/comzulca/Aster-desktop/pull/99) introduced Projects, local vault controls and configurable monthly spending. The composer includes local Windows dictation with whisper.cpp. The [23 November security review](docs/qa/SECURITY-REVIEW-V025-20261123.md) and its unsigned installer apply to source `a8d6123`; [PR #87](https://github.com/comzulca/Aster-desktop/pull/87) addressed the four implementation findings. Physical-microphone and live acceptance remain separate.
 
@@ -36,7 +38,7 @@ A Windows 11 desktop assistant by Computación Zuliana C.A. (COMZULCA), built wi
 
 ## Frontend dependency maintenance — 20 November 2026
 
-The frontend lockfile pins jsdom 31.0.1, Vitest 5.1.1, Vite 8.3.8, user-event 14.6.13, Tauri API 2.12.5 and Tauri CLI 2.12.6. For the merged revision, Windows checks and Rust changes, see the [20 November maintenance notes](docs/RELEASE-NOTES-v0.2.4.md#dependency-maintenance--20-november-2026) and the [19 November dependency review](docs/qa/DEPENDENCY-REVIEW-20261119.md) for the retained constraints and registry comparison.
+The lockfile at that historical checkpoint pinned jsdom 31.0.1, Vitest 5.1.1, Vite 8.3.8, user-event 14.6.13, Tauri API 2.12.5 and Tauri CLI 2.12.6. See the [current lockfile cohort](docs/BUILDING.md#frontend-maintenance-cohort) for current builds. For the merged revision, Windows checks and Rust changes, see the [20 November maintenance notes](docs/RELEASE-NOTES-v0.2.4.md#dependency-maintenance--20-november-2026) and the [19 November dependency review](docs/qa/DEPENDENCY-REVIEW-20261119.md) for the retained constraints and registry comparison.
 
 ## Earlier spending/Send verification
 
@@ -56,7 +58,7 @@ See the [exact engineering receipt](docs/qa/FINAL-ENGINEERING-V024-20261105.md) 
 
 ## Luna engineering candidate
 
-Use the [4 December main build and checksums](docs/ENGINEERING-STATUS.md#4-december-2026-luna-engineering-build) for the source integrated by PR #122. The earlier Meta installer has the same Windows version but different bytes and source revision.
+Use the [v0.2.5.7 Alpha main build and checksums](docs/ENGINEERING-STATUS.md#6-december-2026-v0257-alpha-engineering-build). Older Luna and Meta artifacts are retained as historical evidence. Even Windows installers with the same product version and filename can have different source revisions and checksums.
 
 The default model profile is **GPT-6 Luna · Standard**. Live inference is disabled in the default engineering build: no API key is required for local QA, and chat does not send requests. A separately gated Windows acceptance build uses the OpenAI Responses API for text only; an account, credential or model label alone does not qualify inference. The default engineering build does not enable new chat attachments or full-window context compaction.
 
