@@ -310,6 +310,7 @@
 .main-panel .composer {
   background: linear-gradient(155deg, #05213dea, #071f3bea 60%, #042039e8);
   border-color: #a9dcff;
+  padding-block: 3px 6px;
   box-shadow: inset 0 0 13px #3097ef97, 0 0 0 1px #258bff, 0 0 18px #0088ff82;
 }
 
@@ -319,7 +320,9 @@
 }
 
 .main-panel .composer textarea {
+  min-height: 48px;
   font-size: clamp(16px, 1.3vw, 24px);
+  padding-bottom: 2px;
 }
 
 .main-panel .composer textarea::placeholder {
@@ -377,12 +380,21 @@
   }
 
   .main-panel .composer {
-    padding: clamp(18px, 1.45vw, 26px) clamp(17px, 1.9vw, 34px);
+    padding-inline: clamp(17px, 1.9vw, 34px);
     border-radius: clamp(25px, 2.1vw, 38px);
+  }
+}
+
+/* Reduce the empty desktop composer by about a quarter. Leave the control
+   sizes, wrapped rows and draft autosizing independent of the empty height. */
+@media (min-width: 751px) and (min-height: 701px) {
+  .main-panel .composer {
+    padding-top: clamp(18px, 1.45vw, 26px);
   }
 
   .main-panel .composer textarea {
-    min-height: clamp(75px, 11vw, 128px);
+    min-height: clamp(54px, calc(8.25vw - 8.5px), 90px);
+    padding-bottom: 8px;
   }
 }
 
@@ -404,12 +416,6 @@
     filter: drop-shadow(0 0 3px #46c6ff) drop-shadow(0 0 8px #147eff);
     pointer-events: none;
     z-index: 2;
-  }
-}
-
-@media (max-height: 700px) {
-  .main-panel .composer textarea {
-    min-height: 52px;
   }
 }
 
