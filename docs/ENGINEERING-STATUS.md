@@ -1,5 +1,21 @@
 # Current engineering status
 
+## 7 December 2026: v0.2.5.7 Alpha engineering build
+
+[PR #129](https://github.com/comzulca/Aster-desktop/pull/129) updated `serde_json` from `1.0.154` to `1.0.157` in the application Cargo lock and the standalone scheduler fixture manifest and lock. It addresses [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649.html) and [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html) without suppressing the audit. The Aster version did not change. The installer includes the earlier composer fixes and is built from Aster-desktop, not Aster-desktop2 or Aster-desktop3.
+
+| Item | Recorded value |
+| --- | --- |
+| Checked-out source | [`6d9ca10e187f42aee11db69adaba9660c4facb9a`](https://github.com/comzulca/Aster-desktop/commit/6d9ca10e187f42aee11db69adaba9660c4facb9a) |
+| Hosted CI | [Main push run 47840622844](https://github.com/comzulca/Aster-desktop/actions/runs/47840622844), attempt 1, all five jobs passed |
+| Package metadata / Windows product version | `0.2.5+7` / `0.2.5.7` |
+| Windows x64 ZIP | [Actions artifact 16071188799](https://github.com/comzulca/Aster-desktop/actions/runs/47840622844/artifacts/16071188799), expires 21 December 2026 at 14:50:32 UTC |
+| ZIP SHA-256 (GitHub Actions metadata) | `08ec41f4499c68631b864632fe0483267f956b183060fe2957b1a480f3a90dad` |
+| Installer | `Aster Desktop_0.2.5+7_x64-setup.exe` (90,581,129 bytes; Authenticode `NotSigned` in CI) |
+| Installer SHA-256 ([CI manifest in packaging log](https://github.com/comzulca/Aster-desktop/actions/runs/47840622844/job/146716710019)) | `d7cb5a0f5d14cfc40877bba9630fde24cd2fba8d7838de61bd036142f5991d59` |
+
+The frontend suite passed 418 tests. The Windows Rust library suite reported 625 passed, zero failed and five ignored, plus two passing binary tests. RustSec and the unsigned packaging job passed. The packaged synthetic attachment evidence retains `qualificationComplete: false`. GitHub Actions metadata and the CI manifest supply the hashes; no independent download or installation is claimed. The unsigned Alpha cannot accept an OpenAI key or send live requests. Installed WebView2 acceptance, physical microphone capture, signing and live-provider qualification remain separate.
+
 ## 6 December 2026: v0.2.5.7 Alpha engineering build
 
 [PR #125](https://github.com/comzulca/Aster-desktop/pull/125) prepared the Alpha and streamlined the separately gated Luna setup. [PR #126](https://github.com/comzulca/Aster-desktop/pull/126) compacted the composer and lowered the toolbar; [PR #127](https://github.com/comzulca/Aster-desktop/pull/127) removed the transient internal scroll range from the height breakpoint and restored the textarea's visible keyboard focus in forced colours. The latter two changes did not change the version.
@@ -142,7 +158,7 @@ Reconciled 5 November 2026. The previous delivered software snapshot was [`57339
 
 ## Capability and evidence matrix
 
-The matrix below preserves earlier engineering evidence, including Meta-era runtime claims. For current Luna Alpha capability and acceptance boundaries, use the [6 December record](#6-december-2026-v0257-alpha-engineering-build) and [current setup](SETUP-AND-USE.md#luna-engineering-candidate).
+The matrix below preserves earlier engineering evidence, including Meta-era runtime claims. For current Luna Alpha capability and acceptance boundaries, use the [7 December record](#7-december-2026-v0257-alpha-engineering-build) and [current setup](SETUP-AND-USE.md#luna-engineering-candidate).
 
 | Area | Implemented behaviour | Evidence / remaining boundary |
 | --- | --- | --- |
