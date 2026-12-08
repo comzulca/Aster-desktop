@@ -248,7 +248,8 @@ impl Staged {
 impl Drop for Staged {
     fn drop(&mut self) {
         if !self.published {
-            let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+            // windows-sys 0.101 models this Win32 BOOLEAN as a byte.
+            let info = FILE_DISPOSITION_INFO { DeleteFile: 1 };
             let _ = file_information(
                 &self.file,
                 FileDispositionInfo,
@@ -373,6 +374,33 @@ mod tests {
         drop(staged);
         assert_eq!(fs::read(&target).unwrap(), b"existing");
         assert!(!stage_path.exists());
+    }
+
+    #[test]
+    fn office_discards_an_unpublished_stage_without_delete_on_close() {
+        let directory = Sandbox::new();
+        let stage_path = directory.0.join("stage.tmp");
+        let sibling = directory.0.join("Existing.xlsx");
+        fs::write(&sibling, b"existing").unwrap();
+        // Do not arm automatic cleanup at open; exercise Staged::drop itself.
+        let file = OpenOptions::new()
+            .access_mode(GENERIC_WRITE | DELETE)
+            .create_new(true)
+            .write(true)
+            .share_mode(0)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(&stage_path)
+            .unwrap();
+        let mut staged = Staged {
+            file,
+            published: false,
+        };
+        staged.file.write_all(b"unpublished").unwrap();
+        assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 2);
+        drop(staged);
+        assert!(!stage_path.try_exists().unwrap());
+        assert_eq!(fs::read(&sibling).unwrap(), b"existing");
+        assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 1);
     }
 
     #[test]
