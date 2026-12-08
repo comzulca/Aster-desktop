@@ -20,7 +20,7 @@ office-picture-preview = []
 [dependencies]
 crc32fast = "=1.5.5"
 futures-util = "0.3"
-getrandom = "=0.4.3"
+getrandom = "=0.4.4"
 gif = { version = "=0.14.2", default-features = false, features = ["std"] }
 base64 = "=0.23.1"
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "gif"] }
