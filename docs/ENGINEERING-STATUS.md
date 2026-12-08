@@ -1,5 +1,24 @@
 # Current engineering status
 
+## 8 December 2026: Chrono maintenance debt
+
+[RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html) is an informational unmaintained notice covering all Chrono versions; RustSec lists no patched version. The application has no direct dependency on Chrono. In [the lockfile](https://github.com/comzulca/Aster-desktop/blob/73034a9c87ad1c96dd30f9481e2642c5197109ab/src-tauri/Cargo.lock), Aster's Tauri runtime and build tooling reach `tauri-utils 2.11.0` → `serde_with 3.25.0` → optional `chrono 0.4.45`. Leave the warning and vulnerability gate in place. This is not a reason for an emergency release, another Chrono pin, or an audit exception.
+
+**Windows x64 evidence at [`73034a9c87ad`](https://github.com/comzulca/Aster-desktop/commit/73034a9c87ad1c96dd30f9481e2642c5197109ab).** The [main run](https://github.com/comzulca/Aster-desktop/actions/runs/48131250944) passed 5/5. The [Windows host audit](https://github.com/comzulca/Aster-desktop/actions/runs/48131250944/job/147708468744) reported the advisory and passed; the [unsigned installer job](https://github.com/comzulca/Aster-desktop/actions/runs/48131250944/job/147720200694) downloaded Chrono and compiled `serde_with`, with no Chrono compilation recorded. A separate locked Cargo 1.97.0 resolution (Linux host, Windows MSVC target, exact application manifest, lockfile and vendored patch) found `serde_with` features `alloc,default,macros,std` and no Chrono node or `chrono_0_4`. An isolated positive control enabling the optional feature exposed both. The Windows build log corroborates the graph. This was not an inspection of the linked executable; downloads, broad metadata/SBOM membership and notice inventories do not establish linkage. Preserve existing notices.
+
+Repeat this from the repository root on the next Windows x64 package run, alongside the actual installer build log:
+
+```powershell
+cargo tree --manifest-path src-tauri/Cargo.toml --locked --target x86_64-pc-windows-msvc --features tauri/custom-protocol --edges normal,build --prefix none --format '{p} | {f}' |
+  Tee-Object -FilePath cargo-features-windows.txt
+if ($LASTEXITCODE -ne 0) { throw "Cargo feature resolution failed" }
+Select-String -Path cargo-features-windows.txt -Pattern '^chrono v', '^serde_with v'
+```
+
+Retain the full graph, the installer CI link, the exact commit and build feature flags. For the evidence above, the graph's normalized SHA-256 (absolute checkout root replaced with `ASTER_ROOT`, LF) is `b2df13e32d2bf602406d6ed6e1d1cc3f202522ede1328bf25d82ea1eb8fb2ff8`.
+
+The published stable Tauri/`tauri-utils`/`serde_with` versions checked still retain this route. Try a compatible published removal in Aster-desktop2 first, then independently validate Aster-desktop and Aster-desktop3. Require the app lockfile to omit Chrono, the effective Windows graph to exclude it, and fresh Windows CI and packaging to pass. Reassess if the advisory changes or Chrono becomes active. Consider a time-limited, advisory-specific exception only if a future policy actually blocks CI before a compatible fix; it would require separate review and must not weaken vulnerability blocking.
+
 ## 7 December 2026: v0.2.5.7 Alpha engineering build
 
 [PR #129](https://github.com/comzulca/Aster-desktop/pull/129) updated `serde_json` from `1.0.154` to `1.0.157` in the application Cargo lock and the standalone scheduler fixture manifest and lock. It addresses [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649.html) and [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html) without suppressing the audit. The Aster version did not change. The installer includes the earlier composer fixes and is built from Aster-desktop, not Aster-desktop2 or Aster-desktop3.
