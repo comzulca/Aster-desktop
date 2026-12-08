@@ -28,6 +28,10 @@ const dueTask: ScheduledTask = {
   id, plan: { title: 'Read the figures', details: 'Summarise the synthetic figures.', startsAt: dueAt, repeat: 'once' },
   paused: false, nextAt: null, unreadAt: dueAt,
 };
+const upcomingTask: ScheduledTask = {
+  id: '2'.repeat(32), plan: { title: 'Review notes', details: '', startsAt: future, repeat: 'once' },
+  paused: false, nextAt: future, unreadAt: null,
+};
 
 function fixture(tasks: ScheduledTask[] = []) {
   const { bridge } = fakeBridge();
@@ -109,6 +113,99 @@ it('creates, pauses, resumes, edits and explicitly removes a UTC schedule (T-122
   await screen.findByText('No tasks scheduled.');
   expect(host.update).toHaveBeenNthCalledWith(5, { expectedRevision: 4, action: { kind: 'remove', id } });
   expect(host.bridge.sendMessage).not.toHaveBeenCalled();
+});
+
+it('moves keyboard focus to Keep task and restores it to Remove when cancelled', async () => {
+  const host = fixture([dueTask]);
+  render(<App bridge={host.bridge}/>);
+  await openNotifications();
+  const remove = await screen.findByRole('button', { name: 'Remove task Read the figures' });
+  remove.focus();
+
+  await userEvent.keyboard('{Enter}');
+  expect(document.activeElement).toBe(button('Keep task'));
+
+  await userEvent.keyboard('{Enter}');
+  expect(screen.queryByRole('group', { name: 'Confirm removal of Read the figures' })).toBeNull();
+  expect(document.activeElement).toBe(remove);
+  expect(host.update).not.toHaveBeenCalled();
+});
+
+it('unlocks schedule actions when a refresh removes the task awaiting confirmation', async () => {
+  const host = fixture([dueTask, upcomingTask]);
+  render(<App bridge={host.bridge}/>);
+  await openNotifications();
+  await userEvent.click(await screen.findByRole('button', { name: 'Remove task Read the figures' }));
+  button('Keep task').focus();
+  expect(button('New scheduled task').disabled).toBe(true);
+
+  host.publish([upcomingTask]);
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+
+  expect(screen.queryByRole('group', { name: 'Confirm removal of Read the figures' })).toBeNull();
+  const newTask = button('New scheduled task');
+  expect(newTask.disabled).toBe(false);
+  expect(document.activeElement).toBe(newTask);
+  expect(host.update).not.toHaveBeenCalled();
+
+  await userEvent.click(button('Pause task Review notes'));
+  expect(host.update).toHaveBeenCalledExactlyOnceWith({
+    expectedRevision: 1, action: { kind: 'setPaused', id: upcomingTask.id, paused: true },
+  });
+
+  host.publish([dueTask, { ...upcomingTask, paused: true }]);
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  expect(button('Remove task Read the figures').disabled).toBe(false);
+  expect(screen.queryByRole('group', { name: 'Confirm removal of Read the figures' })).toBeNull();
+});
+
+it('requires fresh confirmation when a refresh retains the selected task at a newer revision', async () => {
+  const host = fixture([dueTask]);
+  render(<App bridge={host.bridge}/>);
+  await openNotifications();
+  const remove = await screen.findByRole('button', { name: 'Remove task Read the figures' });
+  await userEvent.click(remove);
+
+  host.publish([dueTask, upcomingTask]);
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+
+  expect(screen.getByText('The schedule changed. Keep the task and open its removal confirmation again.')).toBeTruthy();
+  expect(button('Confirm removal').disabled).toBe(true);
+  await userEvent.click(button('Confirm removal'));
+  expect(host.update).not.toHaveBeenCalled();
+
+  await userEvent.click(button('Keep task'));
+  await userEvent.click(remove);
+  await userEvent.click(button('Confirm removal'));
+  expect(host.update).toHaveBeenCalledExactlyOnceWith({
+    expectedRevision: 1, action: { kind: 'remove', id: dueTask.id },
+  });
+});
+
+it('locks schedule actions during removal and recovers after the host reports a conflict', async () => {
+  const host = fixture([dueTask, upcomingTask]);
+  let rejectRemoval!: (reason: string) => void;
+  host.update.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectRemoval = reject; }));
+  render(<App bridge={host.bridge}/>);
+  await openNotifications();
+  await userEvent.click(await screen.findByRole('button', { name: 'Remove task Read the figures' }));
+  await userEvent.click(button('Confirm removal'));
+
+  expect(button('New scheduled task').disabled).toBe(true);
+  expect(button('Pause task Review notes').disabled).toBe(true);
+  expect(button('Keep task').disabled).toBe(true);
+  const readsBeforeRefresh = host.get.mock.calls.length;
+  host.publish([upcomingTask]);
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  expect(host.get).toHaveBeenCalledTimes(readsBeforeRefresh);
+
+  await act(async () => rejectRemoval('private_store_conflict'));
+  await screen.findByText('The schedule changed. Review the refreshed list before trying again.');
+  await waitFor(() => expect(button('Pause task Review notes').disabled).toBe(false));
+  expect(screen.queryByRole('group', { name: 'Confirm removal of Read the figures' })).toBeNull();
+  expect(host.update).toHaveBeenCalledExactlyOnceWith({
+    expectedRevision: 0, action: { kind: 'remove', id: dueTask.id },
+  });
 });
 
 it('shows a due-count without exposing task text and prepares a draft only on request (T-121/T-125)', async () => {
