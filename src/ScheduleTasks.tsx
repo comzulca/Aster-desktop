@@ -116,11 +116,16 @@ export function ScheduleTasks({ snapshot, loading, saving, notice, update, reloa
   const [error, setError] = useState('');
   const titleInput = useRef<HTMLInputElement>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
+  const removalOpener = useRef<HTMLButtonElement | null>(null);
+  const keepTaskButton = useRef<HTMLButtonElement>(null);
+  const newTaskButton = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const editorOpen = editor !== null;
   const tasks = snapshot?.tasks ?? [];
+  const removalOpen = removal !== null && tasks.some(task => task.id === removal.id);
   const due = tasks.filter(task => task.unreadAt !== null).sort((left, right) => right.unreadAt! - left.unreadAt!);
   const unavailable = disabled || saving || !snapshot;
-  const changeDisabled = unavailable || Boolean(editor || removal);
+  const changeDisabled = unavailable || editorOpen || removalOpen;
 
   useLayoutEffect(() => {
     if (editorOpen) {
@@ -131,6 +136,20 @@ export function ScheduleTasks({ snapshot, loading, saving, notice, update, reloa
     opener.current = null;
     if (previous?.isConnected && !previous.disabled) previous.focus();
   }, [editorOpen]);
+
+  useLayoutEffect(() => {
+    if (removalOpen) {
+      keepTaskButton.current?.focus();
+      return;
+    }
+    if (removal) setRemoval(null);
+    const previous = removalOpener.current;
+    removalOpener.current = null;
+    if (!previous || previous.ownerDocument.activeElement !== previous.ownerDocument.body) return;
+    [previous, newTaskButton.current, heading.current].find(target => target?.isConnected
+      && !target.closest('[hidden], [inert], [aria-hidden="true"]')
+      && !target.matches(':disabled'))?.focus();
+  }, [removal, removalOpen]);
 
   function openEditor(trigger: HTMLButtonElement, task?: ScheduledTask) {
     if (changeDisabled || !snapshot) return;
@@ -170,7 +189,7 @@ export function ScheduleTasks({ snapshot, loading, saving, notice, update, reloa
   }
 
   return <section className="settings-section schedule-tasks" aria-labelledby="scheduled-tasks-heading">
-    <h3 id="scheduled-tasks-heading">Scheduled Tasks</h3>
+    <h3 id="scheduled-tasks-heading" ref={heading} tabIndex={-1}>Scheduled Tasks</h3>
     <p>Set local reminders for Aster. After closing or sleeping, Aster shows the latest missed reminder for each active task when it next runs.</p>
     {loading && <p role="status">Loading scheduled tasks…</p>}
     {saving && <p role="status">Saving the schedule…</p>}
@@ -194,7 +213,7 @@ export function ScheduleTasks({ snapshot, loading, saving, notice, update, reloa
       {!canPrepareDraft && <p>Prepare a task from an empty chat without attachments after finishing any open Settings edits.</p>}
     </div>}
     <div className="settings-actions">
-      <button type="button" className="primary-action" disabled={changeDisabled || tasks.length >= 32} onClick={event => openEditor(event.currentTarget)}>New scheduled task</button>
+      <button type="button" className="primary-action" ref={newTaskButton} disabled={changeDisabled || tasks.length >= 32} onClick={event => openEditor(event.currentTarget)}>New scheduled task</button>
     </div>
     {tasks.length >= 32 && <p>The list is full. Remove a task to add another.</p>}
     {editor && <form className="schedule-editor package-editor" aria-label={editor.original ? 'Edit scheduled task' : 'New scheduled task'} onSubmit={event => void save(event)}>
@@ -226,15 +245,21 @@ export function ScheduleTasks({ snapshot, loading, saving, notice, update, reloa
             aria-label={(task.paused ? 'Resume task ' : 'Pause task ') + task.plan.title}
             onClick={() => void update({ kind: 'setPaused', id: task.id, paused: !task.paused }, snapshot.revision)}>{task.paused ? 'Resume' : 'Pause'}</button>}
           <button type="button" className="secondary-action" disabled={changeDisabled} aria-label={'Remove task ' + task.plan.title}
-            onClick={() => setRemoval({ id: task.id, revision: snapshot.revision })}>Remove</button>
+            onClick={event => {
+              removalOpener.current = event.currentTarget;
+              setRemoval({ id: task.id, revision: snapshot.revision });
+            }}>Remove</button>
         </div>
         {removal?.id === task.id && <div role="group" aria-label={'Confirm removal of ' + task.plan.title}>
           <p>Remove this task and its due reminder from the list?</p>
           {removal.revision !== snapshot.revision && <p role="status">The schedule changed. Keep the task and open its removal confirmation again.</p>}
           <div className="settings-actions">
-            <button type="button" className="secondary-action" disabled={saving} onClick={() => setRemoval(null)}>Keep task</button>
+            <button type="button" className="secondary-action" ref={keepTaskButton} disabled={saving} onClick={() => setRemoval(null)}>Keep task</button>
             <button type="button" className="primary-action" disabled={unavailable || removal.revision !== snapshot.revision}
-              onClick={async () => { await update({ kind: 'remove', id: task.id }, removal.revision); setRemoval(null); }}>Confirm removal</button>
+              onClick={async () => {
+                await update({ kind: 'remove', id: task.id }, removal.revision);
+                setRemoval(current => current === removal ? null : current);
+              }}>Confirm removal</button>
           </div>
         </div>}
       </li>)}
