@@ -1,5 +1,21 @@
 # Current engineering status
 
+## 8 December 2026: v0.2.5.7 Alpha engineering build
+
+This is the unsigned Windows x64 engineering build from `main` of **Aster-desktop**, not a signed release. The build contains the Scheduled Tasks keyboard-focus and stale-list recovery fixes and the dependency maintenance integrated through [PR #131](https://github.com/comzulca/Aster-desktop/pull/131), [PR #132](https://github.com/comzulca/Aster-desktop/pull/132), [PR #133](https://github.com/comzulca/Aster-desktop/pull/133), [PR #134](https://github.com/comzulca/Aster-desktop/pull/134), [PR #135](https://github.com/comzulca/Aster-desktop/pull/135). The Aster version did not change.
+
+| Item | Recorded value |
+| --- | --- |
+| Checked-out source | [`73034a9c87ad1c96dd30f9481e2642c5197109ab`](https://github.com/comzulca/Aster-desktop/commit/73034a9c87ad1c96dd30f9481e2642c5197109ab) |
+| Hosted CI | [Main push run 48131250944](https://github.com/comzulca/Aster-desktop/actions/runs/48131250944), attempt 1, all five jobs passed |
+| Package metadata / Windows product version | `0.2.5+7` / `0.2.5.7` |
+| Windows x64 ZIP | [Actions artifact 16201368310](https://github.com/comzulca/Aster-desktop/actions/runs/48131250944/artifacts/16201368310), expires `2026-12-22T18:59:49Z` (UTC) |
+| ZIP SHA-256 (GitHub Actions metadata) | `6548736dfaf103fe43fbe60744af623663a486bf2a64bb083245952d120f09e0` |
+| Installer | `Aster Desktop_0.2.5+7_x64-setup.exe` (90,581,176 bytes; Authenticode `NotSigned` in CI) |
+| Installer SHA-256 ([CI manifest in packaging log](https://github.com/comzulca/Aster-desktop/actions/runs/48131250944/job/147720200694)) | `5df7b9060a4763d7248f6edb3b803730cc68bad3b22f98407d7fef617ac680ff` |
+
+CI reported 422 frontend tests across 42 files, 626 passing Windows Rust library tests with five ignored, and two passing binary tests. The RustSec warning stayed visible (see [Chrono maintenance debt](#8-december-2026-chrono-maintenance-debt)); the installer’s synthetic checks did not confer production qualification (`qualificationComplete: false`). The ZIP and EXE checksums identify different files and are specific to this source and run. They come from GitHub Actions metadata and the packaging log; no independent download, installation or live-provider test is claimed. The unsigned Alpha does not accept a live OpenAI key.
+
 ## 8 December 2026: Chrono maintenance debt
 
 [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html) is an informational unmaintained notice covering all Chrono versions; RustSec lists no patched version. The application has no direct dependency on Chrono. In [the lockfile](https://github.com/comzulca/Aster-desktop/blob/73034a9c87ad1c96dd30f9481e2642c5197109ab/src-tauri/Cargo.lock), Aster's Tauri runtime and build tooling reach `tauri-utils 2.11.0` → `serde_with 3.25.0` → optional `chrono 0.4.45`. Leave the warning and vulnerability gate in place. This is not a reason for an emergency release, another Chrono pin, or an audit exception.
