@@ -18,7 +18,7 @@ calendar-preview = []
 office-picture-preview = []
 
 [dependencies]
-crc32fast = "=1.5.5"
+crc32fast = "=1.5.6"
 futures-util = "0.3"
 getrandom = "=0.4.4"
 gif = { version = "=0.14.2", default-features = false, features = ["std"] }
