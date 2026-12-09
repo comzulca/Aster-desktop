@@ -544,25 +544,59 @@ fn new_memory_backing_stream(
 }
 
 #[cfg(windows)]
-fn new_memory_stream(
-    initial: Option<&[u8]>,
-) -> windows::core::Result<windows::Storage::Streams::IRandomAccessStream> {
+struct PdfMemoryStream {
+    adapter: windows::Storage::Streams::IRandomAccessStream,
+    backing: windows::Win32::System::Com::IStream,
+}
+
+#[cfg(windows)]
+fn new_memory_stream(initial: Option<&[u8]>) -> windows::core::Result<PdfMemoryStream> {
+    use windows::Storage::Streams::IRandomAccessStream;
     use windows::Win32::System::WinRT::{CreateRandomAccessStreamOverStream, BSOS_DEFAULT};
 
     let backing = new_memory_backing_stream(initial)?;
     // Safety: the fixed documented adapter receives our owned COM stream;
     // its typed interface retains the backing. The adapter option is unchanged.
-    let stream: windows::Storage::Streams::IRandomAccessStream =
+    let adapter: IRandomAccessStream =
         unsafe { CreateRandomAccessStreamOverStream(&backing, BSOS_DEFAULT) }?;
-    admit_memory_stream_capabilities(stream.CanRead()?, stream.CanWrite()?)?;
+    admit_memory_stream_capabilities(adapter.CanRead()?, adapter.CanWrite()?)?;
     if let Some(bytes) = initial {
-        if stream.Size()? != bytes.len() as u64 {
+        if adapter.Size()? != bytes.len() as u64 {
             return Err(windows::core::Error::from_hresult(
                 windows::Win32::Foundation::E_FAIL,
             ));
         }
     }
-    Ok(stream)
+    Ok(PdfMemoryStream { adapter, backing })
+}
+
+#[cfg(windows)]
+fn read_pdf_memory_stream(
+    backing: &windows::Win32::System::Com::IStream,
+    length: u64,
+) -> Result<Vec<u8>, ProcessingError> {
+    use windows::Win32::System::Com::STREAM_SEEK_SET;
+
+    let length = u32::try_from(length).map_err(|_| ProcessingError::Limit)?;
+    if length == 0 || length as usize > MAX_SOURCE_BYTES {
+        return Err(ProcessingError::Limit);
+    }
+    let failed = |_| ProcessingError::Pdf(PdfFailureStage::ReadOutput);
+    let mut bytes = vec![0; length as usize];
+    let mut read = 0;
+    // SAFETY: the caller owns the stream and any renderer write has completed.
+    // The buffer and byte count remain valid for the synchronous native read.
+    unsafe {
+        backing.Seek(0, STREAM_SEEK_SET, None).map_err(failed)?;
+        backing
+            .Read(bytes.as_mut_ptr().cast(), length, Some(&mut read))
+            .ok()
+            .map_err(failed)?;
+    }
+    if read != length {
+        return Err(ProcessingError::Invalid);
+    }
+    Ok(bytes)
 }
 
 // P10 SCOPED FACTORIES BEGIN
@@ -571,33 +605,13 @@ mod scoped_pdf_factories {
     use windows::core::{factory, Interface, Param, Result, Type, GUID};
     use windows::Data::Pdf::{IPdfDocumentStatics, PdfDocument, PdfPageRenderOptions};
     use windows::Graphics::Imaging::{BitmapEncoder, IBitmapEncoderStatics};
-    use windows::Storage::Streams::{
-        DataReader, IDataReaderFactory, IInputStream, IRandomAccessStream,
-    };
+    use windows::Storage::Streams::IRandomAccessStream;
     use windows::Win32::System::WinRT::IActivationFactory;
 
     // Fixed class/interface pairs and operation-local owned factories avoid the
     // generated static FactoryCache. The pinned upstream factory loader and its
     // inherited internal recovery behavior remain unchanged; no Aster retry or
     // caller-selected class, IID, path or cached COM lifetime is introduced.
-    pub(super) fn data_reader<P0>(inputstream: P0) -> Result<DataReader>
-    where
-        P0: Param<IInputStream>,
-    {
-        let factory = factory::<DataReader, IDataReaderFactory>()?;
-        // Safety: this is the generated reader invocation with an owned scoped
-        // factory, identical typed parameter ABI and checked ownership transfer.
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            (Interface::vtable(&factory).CreateDataReader)(
-                Interface::as_raw(&factory),
-                inputstream.param().abi(),
-                &mut result__,
-            )
-            .and_then(|| Type::from_abi(result__))
-        }
-    }
-
     pub(super) fn load_document<P0>(
         inputstream: P0,
     ) -> Result<windows_future::IAsyncOperation<PdfDocument>>
@@ -976,8 +990,9 @@ fn render_pdf(bytes: &[u8]) -> Result<Vec<ProcessedPage>, ProcessingError> {
     // P9 TEST-ONLY END
     #[cfg(test)]
     pdf_test_diagnostic::rendezvous_before_input();
-    let stream =
-        new_memory_stream(Some(bytes)).map_err(fail(PdfFailureStage::CreateInputStream))?;
+    let stream = new_memory_stream(Some(bytes))
+        .map_err(fail(PdfFailureStage::CreateInputStream))?
+        .adapter;
     // P9 TEST-ONLY BEGIN
     #[cfg(all(test, windows))]
     pdf_test_diagnostic::operation(
@@ -1161,7 +1176,7 @@ fn render_pdf(bytes: &[u8]) -> Result<Vec<ProcessedPage>, ProcessingError> {
             pdf_test_diagnostic::Edge::Enter,
         );
         // P9 TEST-ONLY END
-        page.RenderWithOptionsToStreamAsync(&output, &options)
+        page.RenderWithOptionsToStreamAsync(&output.adapter, &options)
             .map_err(fail(PdfFailureStage::RenderPage))?
             .join()
             .map_err(fail(PdfFailureStage::RenderPage))?;
@@ -1179,29 +1194,14 @@ fn render_pdf(bytes: &[u8]) -> Result<Vec<ProcessedPage>, ProcessingError> {
             pdf_test_diagnostic::Edge::Enter,
         );
         // P9 TEST-ONLY END
-        let length = usize::try_from(output.Size().map_err(fail(PdfFailureStage::ReadOutput))?)
-            .map_err(|_| ProcessingError::Limit)?;
-        if length == 0 || length > MAX_SOURCE_BYTES {
-            return Err(ProcessingError::Limit);
-        }
-        let input = output
-            .GetInputStreamAt(0)
+        let length = output
+            .adapter
+            .Size()
             .map_err(fail(PdfFailureStage::ReadOutput))?;
-        let reader =
-            scoped_pdf_factories::data_reader(&input).map_err(fail(PdfFailureStage::ReadOutput))?;
-        if reader
-            .LoadAsync(length as u32)
-            .map_err(fail(PdfFailureStage::ReadOutput))?
-            .join()
-            .map_err(fail(PdfFailureStage::ReadOutput))? as usize
-            != length
-        {
-            return Err(ProcessingError::Invalid);
-        }
-        let mut rendered = vec![0; length];
-        reader
-            .ReadBytes(&mut rendered)
-            .map_err(fail(PdfFailureStage::ReadOutput))?;
+        // The joined renderer has written to our existing COM backing. Read
+        // it directly so output does not require a WinRT DataReader activation.
+        drop(output.adapter);
+        let rendered = read_pdf_memory_stream(&output.backing, length)?;
         // P9 TEST-ONLY BEGIN
         #[cfg(all(test, windows))]
         pdf_test_diagnostic::operation(
@@ -1761,7 +1761,10 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn documented_memory_stream_round_trip_clone_and_lifetime() {
-        use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED};
+        use windows::Win32::System::Com::{IStream, STREAM_SEEK_SET};
+        use windows::Win32::System::WinRT::{
+            CreateStreamOverRandomAccessStream, RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED,
+        };
 
         // This is a direct synthetic COM fixture, not a restricted-child PASS.
         unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.unwrap();
@@ -1787,10 +1790,13 @@ mod tests {
 
         let expected = *b"synthetic\0memory-stream";
         let mut supplied = expected;
-        let stream = new_memory_stream(Some(&supplied)).unwrap();
+        let PdfMemoryStream {
+            adapter: stream,
+            backing,
+        } = new_memory_stream(Some(&supplied)).unwrap();
         supplied.fill(0xA5);
         assert_ne!(supplied, expected);
-        let independent = new_memory_stream(None).unwrap();
+        let independent = new_memory_stream(None).unwrap().adapter;
         assert_eq!(independent.Size().unwrap(), 0);
         assert_eq!(independent.Position().unwrap(), 0);
         assert!(independent.CanRead().unwrap());
@@ -1804,23 +1810,29 @@ mod tests {
         cloned.Seek(1).unwrap();
         assert_eq!(cloned.Position().unwrap(), 1);
         assert_eq!(stream.Position().unwrap(), 0);
-        cloned.Seek(0).unwrap();
         drop(stream);
+        let length = expected.len() as u64;
+        unsafe { backing.Seek(1, STREAM_SEEK_SET, None) }.unwrap();
+        assert_eq!(read_pdf_memory_stream(&backing, length).unwrap(), expected);
+        assert!(matches!(
+            read_pdf_memory_stream(&backing, length + 1),
+            Err(ProcessingError::Invalid),
+        ));
+        for length in [0, MAX_SOURCE_BYTES as u64 + 1, u64::MAX] {
+            assert!(matches!(
+                read_pdf_memory_stream(&backing, length),
+                Err(ProcessingError::Limit),
+            ));
+        }
+        drop(backing);
 
         // The clone and adapter must retain the backing allocation themselves.
-        let input = cloned.GetInputStreamAt(0).unwrap();
-        let reader = scoped_pdf_factories::data_reader(&input).unwrap();
+        let cloned_backing: IStream =
+            unsafe { CreateStreamOverRandomAccessStream(&cloned) }.unwrap();
         assert_eq!(
-            reader
-                .LoadAsync(expected.len() as u32)
-                .unwrap()
-                .join()
-                .unwrap() as usize,
-            expected.len()
+            read_pdf_memory_stream(&cloned_backing, length).unwrap(),
+            expected,
         );
-        let mut actual = vec![0; expected.len()];
-        reader.ReadBytes(&mut actual).unwrap();
-        assert_eq!(actual, expected);
         assert_eq!(independent.Size().unwrap(), 0);
     }
 
@@ -1865,36 +1877,31 @@ mod tests {
                 .unwrap_or_else(|error| require("runtime-initialization", error));
             let _apartment = Apartment;
             let expected = b"synthetic-scoped-factory";
-            let create_input = || {
-                new_memory_stream(Some(expected))
-                    .unwrap_or_else(|error| require("prefilled-input-stream", error))
+            let verify_stream = || {
+                let stream = new_memory_stream(Some(expected))
+                    .unwrap_or_else(|error| require("prefilled-input-stream", error));
+                let length = stream
+                    .adapter
+                    .Size()
+                    .unwrap_or_else(|error| require("stream-size", error));
+                assert_eq!(length, expected.len() as u64);
+                drop(stream.adapter);
+                assert_eq!(
+                    read_pdf_memory_stream(&stream.backing, length)
+                        .expect("read synthetic stream bytes"),
+                    expected,
+                );
             };
-            // Keep the same control matrix, synchronizing just before the
-            // replacement input path; no native object crosses threads.
+            // Rendezvous at input creation and exercise the direct read before
+            // joining the paired renderer. Each thread owns its own stream.
             let paired = iteration == 1
                 && std::env::var_os("ASTER_PDF_QA_OVERLAP").as_deref()
                     == Some(std::ffi::OsStr::new("1"));
-            let stream = if paired {
-                create_input_while_rendering(create_input)
+            if paired {
+                verify_input_while_rendering(verify_stream);
             } else {
-                create_input()
-            };
-            assert_eq!(stream.Size().unwrap() as usize, expected.len());
-            stream.Seek(0).unwrap();
-            let input = stream.GetInputStreamAt(0).unwrap();
-            let reader = scoped_pdf_factories::data_reader(&input).unwrap();
-            assert_eq!(
-                reader
-                    .LoadAsync(expected.len() as u32)
-                    .unwrap()
-                    .join()
-                    .unwrap() as usize,
-                expected.len()
-            );
-            let mut actual = [0; 24];
-            assert_eq!(actual.len(), expected.len());
-            reader.ReadBytes(&mut actual).unwrap();
-            assert_eq!(&actual, expected);
+                verify_stream();
+            }
 
             let options = scoped_pdf_factories::render_options().unwrap();
             options.SetDestinationWidth(16).unwrap();
@@ -1909,21 +1916,14 @@ mod tests {
             assert_eq!(options.BitmapEncoderId().unwrap(), png_id);
             *encoder_id = png_id;
 
-            // All joined operations are already dropped. Explicitly release
-            // every owned interface before this iteration's apartment guard.
             drop(options);
-            drop(reader);
-            drop(input);
-            drop(stream);
         }
         assert_eq!(encoder_ids[0], encoder_ids[1]);
     }
     // P10 TWO-APARTMENT TEST END
 
     #[cfg(windows)]
-    fn create_input_while_rendering(
-        create_input: impl FnOnce() -> windows::Storage::Streams::IRandomAccessStream,
-    ) -> windows::Storage::Streams::IRandomAccessStream {
+    fn verify_input_while_rendering(verify_input: impl FnOnce()) {
         use std::sync::mpsc::channel;
         use std::time::Duration;
 
@@ -1943,11 +1943,10 @@ mod tests {
                 .recv_timeout(Duration::from_secs(10))
                 .expect("paired renderer did not reach input stream creation");
             start_renderer.send(()).expect("paired renderer stopped");
-            let stream = create_input();
+            verify_input();
             renderer.join().expect("paired renderer failed");
             println!("PDF lifecycle overlap: second input rendezvous completed");
-            stream
-        })
+        });
     }
 
     #[cfg(windows)]
