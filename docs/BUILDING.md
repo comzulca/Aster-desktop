@@ -1,6 +1,6 @@
 # Source checks and Windows engineering builds
 
-For the current v0.2.5.7 Alpha, use the [7 December main build record](ENGINEERING-STATUS.md#7-december-2026-v0257-alpha-engineering-build). Source manifests use `0.2.5+7`; Windows normalises the product version to `0.2.5.7`. The default engineering package is unsigned and does not enable live Luna or native key entry. A docs-only rebuild must keep its own source, run and checksums.
+For the current v0.2.5.7 Alpha, use the [8 December main build record](ENGINEERING-STATUS.md#8-december-2026-v0257-alpha-engineering-build). Source manifests use `0.2.5+7`; Windows normalises the product version to `0.2.5.7`. The default engineering package is unsigned and does not enable live Luna or native key entry. A docs-only rebuild must keep its own source, run and checksums.
 
 For the historical 23 November v0.2.5 baseline, the [build and security review](qa/SECURITY-REVIEW-V025-20261123.md) records the source, run, installer hash and outstanding tests for `a8d6123`. The [2 December v0.2.5.2 engineering build record](ENGINEERING-STATUS.md#2-december-2026-v0252-engineering-build) retains IPC protocol 6 and financial policy 4. The package uses `0.2.5+2` metadata; the unsigned Windows artifact gate expects a four-part product version of `0.2.5.2`. Read [AGENTS.md](../AGENTS.md) and the [current status](ENGINEERING-STATUS.md) before changes. Resolve build inputs from the pinned declarations and frozen locks. The [docs-only rebuild](ENGINEERING-STATUS.md#2-december-2026-documentation-only-rebuild) has its own commit and digests; the runtime reference record is not a moving link to the newest Actions artifact.
 
@@ -66,9 +66,11 @@ An upgrade of the Tauri CLI requires a reviewed rebase of that template.
 
 ## Frontend maintenance cohort
 
-Use the declared Node and pnpm versions with the frozen lockfile. The frontend resolves Tauri API 2.13.0, Tauri CLI 2.13.0, user-event 14.6.13, jsdom 31.0.1, Vitest 5.1.2 and Vite 8.4.0.
+Use the declared Node and pnpm versions with the frozen lockfile. The frontend resolves Tauri API 2.13.0, Tauri CLI 2.13.0, user-event 14.6.13, jsdom 31.0.1, Vitest 5.1.2, and Vite 8.4.0 with PostCSS 8.5.33.
 
-The application Cargo lock resolves cc 1.11.3, pin-project-lite 0.2.18, serde_with 3.25.0 and serde_with_macros 3.25.0. The application and standalone scheduler fixture resolve `serde_json 1.0.157`; the fixture manifest pins that exact version. The two QA harnesses keep separate locks. The [23 November review](ENGINEERING-STATUS.md#23-november-2026) records the transitive updates and retained constraints from that checkpoint. The [maintenance notes](RELEASE-NOTES-v0.2.4.md#dependency-maintenance--20-november-2026) link the candidate checks and main workflow. The [19 November review](qa/DEPENDENCY-REVIEW-20261119.md) explains the retained Windows ABI and vendored JPEG constraints.
+The Office host’s direct `windows-sys` dependency resolves to `0.101.0`. The reviewed WinRT group remains `windows`/`windows-core` `0.62.2` and `windows-future` `0.3.2`.
+
+The application Cargo lock resolves cc 1.11.3, pin-project-lite 0.2.19, crc32fast 1.5.6, direct getrandom 0.4.4, serde_with 3.25.0 and serde_with_macros 3.25.0. The application and standalone scheduler fixture resolve `serde_json 1.0.157`; the fixture manifest pins that exact version. Standalone QA fixtures use their own lockfiles. The [23 November review](ENGINEERING-STATUS.md#23-november-2026) records the transitive updates and retained constraints from that checkpoint. The [maintenance notes](RELEASE-NOTES-v0.2.4.md#dependency-maintenance--20-november-2026) link the candidate checks and main workflow. The [19 November review](qa/DEPENDENCY-REVIEW-20261119.md) explains the retained Windows ABI and vendored JPEG constraints.
 
 ## Source validation
 
