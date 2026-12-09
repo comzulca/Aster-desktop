@@ -96,7 +96,7 @@ The microphone adds locally transcribed speech to the editable draft. Sending it
 
 ## Source checks and Windows build
 
-Read [AGENTS.md](AGENTS.md), then [BUILDING.md](docs/BUILDING.md). The pinned cohort is Node 24 (`>=24.15.0 <25`), pnpm 11.28.12 and Rust 1.97.0, with the Windows MSVC/WebView2 prerequisites. Use frozen lockfiles and the unchanged five-job workflow; generating an executable alone is not package qualification.
+Read [AGENTS.md](AGENTS.md), then [BUILDING.md](docs/BUILDING.md). The pinned cohort is Node 24 (`>=24.15.0 <25`), pnpm 11.28.13 and Rust 1.97.0, with the Windows MSVC/WebView2 prerequisites. Use frozen lockfiles and the unchanged five-job workflow; generating an executable alone is not package qualification.
 
 ## Licence, contribution and history
 
