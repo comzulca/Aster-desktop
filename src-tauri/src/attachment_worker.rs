@@ -17,6 +17,8 @@ const RESOURCE_MAGIC: &[u8; 8] = b"ASTERJ01";
 const INPUT_MAGIC: &[u8; 8] = b"ASTERI01";
 const OUTPUT_MAGIC: &[u8; 8] = b"ASTERO01";
 const MAX_ERROR_BYTES: usize = 64 * 1024;
+// Keep a child's PDF wait expiry distinct from a codec denial.
+const PDF_TIMEOUT_EXIT: u32 = 82;
 pub const WORKER_MEMORY_BYTES: usize = 256 * 1024 * 1024;
 pub const WORKER_CPU_SECONDS: u64 = 10;
 pub const WORKER_WALL_SECONDS: u64 = 15;
@@ -276,6 +278,7 @@ pub fn run_resource_worker_stdio() -> Result<(), ProcessingError> {
 pub(crate) fn worker_failure_exit(error: ProcessingError) -> u32 {
     match error {
         ProcessingError::Pdf(stage) => stage.worker_exit_code(),
+        ProcessingError::Timeout => PDF_TIMEOUT_EXIT,
         _ => 3,
     }
 }
@@ -284,6 +287,9 @@ pub(crate) fn worker_failure_exit(error: ProcessingError) -> u32 {
 /// Even a recognised stage remains terminal failure, never content admission.
 fn worker_exit_error(kind: InputKind, codec_mode: bool, exit_code: u32) -> ProcessingError {
     if codec_mode && kind == InputKind::Pdf {
+        if exit_code == PDF_TIMEOUT_EXIT {
+            return ProcessingError::Timeout;
+        }
         if let Some(stage) = PdfFailureStage::from_worker_exit(exit_code) {
             return ProcessingError::Pdf(stage);
         }
@@ -2521,17 +2527,39 @@ mod tests {
             ProcessingError::Unsupported,
             ProcessingError::Isolation,
             ProcessingError::Cancelled,
-            ProcessingError::Timeout,
             ProcessingError::Worker,
         ] {
             assert_eq!(worker_failure_exit(error), 3);
         }
-        for code in [0, 1, 3, 63, 82, 255, u32::MAX] {
+        for code in [0, 1, 3, 63, 83, 255, u32::MAX] {
             assert_eq!(
                 worker_exit_error(InputKind::Pdf, true, code),
                 ProcessingError::Worker
             );
         }
+    }
+
+    #[test]
+    fn pdf_timeout_exit_is_never_a_generic_codec_denial() {
+        let code = worker_failure_exit(ProcessingError::Timeout);
+        assert_ne!(code, 0);
+        assert_eq!(PdfFailureStage::from_worker_exit(code), None);
+        assert_eq!(
+            worker_exit_error(InputKind::Pdf, true, code),
+            ProcessingError::Timeout
+        );
+        for kind in [
+            InputKind::Text,
+            InputKind::Png,
+            InputKind::Jpeg,
+            InputKind::Gif,
+        ] {
+            assert_eq!(worker_exit_error(kind, true, code), ProcessingError::Worker);
+        }
+        assert_eq!(
+            worker_exit_error(InputKind::Pdf, false, code),
+            ProcessingError::Worker
+        );
     }
 
     #[test]
