@@ -1,5 +1,23 @@
 # Current engineering status
 
+## 10 December 2026: v0.2.5.7 Alpha engineering build
+
+This repository's unsigned Windows x64 build from `main` uses the **GPT-6 Luna** profile for offline QA. It does not accept a real provider key or send live requests.
+
+| Item | Recorded value |
+| --- | --- |
+| Checked-out source | [`5183891f67f1c054914063a6d736ffb42c171901`](https://github.com/comzulca/Aster-desktop/commit/5183891f67f1c054914063a6d736ffb42c171901) |
+| Hosted CI | [Main push run 48643642691](https://github.com/comzulca/Aster-desktop/actions/runs/48643642691), attempt 1, all five jobs passed |
+| Package metadata / Windows product version | `0.2.5+7` / `0.2.5.7` |
+| Windows x64 ZIP | [Actions artifact 16456946003](https://github.com/comzulca/Aster-desktop/actions/runs/48643642691/artifacts/16456946003), expires `2026-12-24T21:09:44Z` (UTC) |
+| ZIP SHA-256 (Actions metadata) | `053468bce1f819684770193b0f911a4014ce4915490259222312bf579213edc0` |
+| Installer | `Aster Desktop_0.2.5+7_x64-setup.exe` (90,560,294 bytes; Authenticode `NotSigned` in CI) |
+| Installer SHA-256 ([packaging log](https://github.com/comzulca/Aster-desktop/actions/runs/48643642691/job/149510388525)) | `0ef06c57568f0068e473d97834747665dcce5f36f8e8c0af92f8f2231f2d067e` |
+
+The reviewed WinRT dependency check passed, and the packaged executable processed the synthetic two-page PDF. The PDF worker observes native completion within a shared deadline without removing the parent process timeout. These checks do not establish the original timeout's cause or qualify a signed release, an installed-app session or live inference. The ZIP and EXE hashes identify different files; each rebuild needs its own receipt.
+
+[PR #145](https://github.com/comzulca/Aster-desktop/pull/145) limits ordinary Dependabot proposals that jump version series for `windows` and `windows-future`. It does not filter security proposals or change the reviewed versions. Dependabot closed [#143](https://github.com/comzulca/Aster-desktop/pull/143) and [#144](https://github.com/comzulca/Aster-desktop/pull/144) without merging them.
+
 ## 8 December 2026: v0.2.5.7 Alpha engineering build
 
 This is the unsigned Windows x64 engineering build from `main` of **Aster-desktop**, not a signed release. The build contains the Scheduled Tasks keyboard-focus and stale-list recovery fixes and the dependency maintenance integrated through [PR #131](https://github.com/comzulca/Aster-desktop/pull/131), [PR #132](https://github.com/comzulca/Aster-desktop/pull/132), [PR #133](https://github.com/comzulca/Aster-desktop/pull/133), [PR #134](https://github.com/comzulca/Aster-desktop/pull/134), [PR #135](https://github.com/comzulca/Aster-desktop/pull/135). The Aster version did not change.

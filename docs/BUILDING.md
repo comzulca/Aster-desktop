@@ -1,6 +1,6 @@
 # Source checks and Windows engineering builds
 
-For the current v0.2.5.7 Alpha, use the [8 December main build record](ENGINEERING-STATUS.md#8-december-2026-v0257-alpha-engineering-build). Source manifests use `0.2.5+7`; Windows normalises the product version to `0.2.5.7`. The default engineering package is unsigned and does not enable live Luna or native key entry. A docs-only rebuild must keep its own source, run and checksums.
+For the current v0.2.5.7 Alpha, use the [10 December main build record](ENGINEERING-STATUS.md#10-december-2026-v0257-alpha-engineering-build). The source uses `0.2.5+7`; Windows reports `0.2.5.7`. The unsigned GPT-6 Luna engineering build is offline and does not enable real key entry. Each rebuild needs its own source, run and checksums.
 
 For the historical 23 November v0.2.5 baseline, the [build and security review](qa/SECURITY-REVIEW-V025-20261123.md) records the source, run, installer hash and outstanding tests for `a8d6123`. The [2 December v0.2.5.2 engineering build record](ENGINEERING-STATUS.md#2-december-2026-v0252-engineering-build) retains IPC protocol 6 and financial policy 4. The package uses `0.2.5+2` metadata; the unsigned Windows artifact gate expects a four-part product version of `0.2.5.2`. Read [AGENTS.md](../AGENTS.md) and the [current status](ENGINEERING-STATUS.md) before changes. Resolve build inputs from the pinned declarations and frozen locks. The [docs-only rebuild](ENGINEERING-STATUS.md#2-december-2026-documentation-only-rebuild) has its own commit and digests; the runtime reference record is not a moving link to the newest Actions artifact.
 
@@ -15,7 +15,7 @@ The release archive, model and licenses have separate upstream identities in [th
 | Input | Current declaration |
 | --- | --- |
 | Target | Windows x64 / MSVC; Windows 11 owner target, hosted Windows Server image for CI |
-| Node | 24, `>=24.15.0 <25` |
+| Node | CI: `24.24.0` with bundled Undici `7.30.4`; supported local engine: `>=24.15.0 <25`. Use the CI pin for reproduction. |
 | Package manager | Corepack / `pnpm@11.29.0` from [package.json](../package.json) |
 | Rust | 1.97.0 with rustfmt and Clippy from [rust-toolchain.toml](../rust-toolchain.toml) |
 | Native prerequisites | Microsoft C++ build tools and WebView2; Tauri requirements |
@@ -66,7 +66,7 @@ An upgrade of the Tauri CLI requires a reviewed rebase of that template.
 
 ## Frontend maintenance cohort
 
-Use the declared Node and pnpm versions with the frozen lockfile. The frontend resolves Tauri API 2.13.0, Tauri CLI 2.13.0, user-event 14.6.13, jsdom 31.0.1, Vitest 5.1.2, and Vite 8.4.0 with PostCSS 8.5.33.
+Use the declared Node and pnpm versions with the frozen lockfile. The frontend resolves Tauri API 2.13.0, Tauri CLI 2.13.0, user-event 14.6.14, jsdom 31.0.1, Vitest 5.1.2 and Vite 8.4.2 with PostCSS 8.5.34. The npm lockfile's Undici 8.14.1 is separate from Node's bundled Undici. The application Cargo lock resolves Serde 1.0.230 and serde_json 1.0.157.
 
 The Office host’s direct `windows-sys` dependency resolves to `0.101.0`. The reviewed WinRT group remains `windows`/`windows-core` `0.62.2` and `windows-future` `0.3.2`.
 

@@ -3,8 +3,7 @@
 Baseline main revision: `16ffeff9076a5c863c18c9fc36567d132bfdd583`. This is an Alpha candidate, not an official Beta
 announcement or stable release. Windows reports `0.2.5.7`; the package
 metadata uses `0.2.5+7`. Verify the exact source revision in **Help → About Aster**.
-For the current unsigned installer including both composer changes, use the
-[8 December main receipt](../ENGINEERING-STATUS.md#8-december-2026-v0257-alpha-engineering-build); the baseline listed above is the original acceptance-plan baseline, not that installer’s source.
+The [10 December receipt](../ENGINEERING-STATUS.md#10-december-2026-v0257-alpha-engineering-build) identifies the current unsigned offline installer. The revision above is the original acceptance-plan baseline, not that installer's source.
 
 ## First-run acceptance
 
