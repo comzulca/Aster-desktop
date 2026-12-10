@@ -24,7 +24,7 @@ Full license: [Apache License, Version 2.0](https://www.apache.org/licenses/LICE
 
 A Windows 11 desktop assistant by Computación Zuliana C.A. (COMZULCA), built with Tauri, Rust, React and TypeScript. The trusted native host owns credentials, document custody, exact disclosure review and spending admission.
 
-**Current Windows engineering reference: v0.2.5.7 Alpha** (package metadata `0.2.5+7`). The [8 December main build and checksums](docs/ENGINEERING-STATUS.md#8-december-2026-v0257-alpha-engineering-build) identify this repository’s unsigned installer with the Scheduled Tasks and dependency maintenance fixes. Use it for local QA only. No OpenAI key is required or accepted by this engineering profile; it is not a signed Beta or stable release. [Setup and use](docs/SETUP-AND-USE.md#luna-engineering-candidate).
+**Current Windows engineering reference: v0.2.5.7 Alpha (GPT-6 Luna).** See the [10 December main build and checksums](docs/ENGINEERING-STATUS.md#10-december-2026-v0257-alpha-engineering-build) and [setup guide](docs/SETUP-AND-USE.md#luna-engineering-candidate). Use this unsigned installer for offline QA only; do not enter a real API key.
 
 **Earlier Meta engineering reference: 0.2.5.2** (package version `0.2.5+2`). [PR #108](https://github.com/comzulca/Aster-desktop/pull/108) adds the read-only **Refresh Projects** action and shows the exact source commit and build type in **About Aster**. [PR #113](https://github.com/comzulca/Aster-desktop/pull/113) adds the London month refresh and labels the built-in and imported Obsidian skills distinctly. The runtime reference package and its separate ZIP and EXE hashes are in the [2 December engineering build record](docs/ENGINEERING-STATUS.md#2-december-2026-v0252-engineering-build). The [docs-only rebuild](docs/ENGINEERING-STATUS.md#2-december-2026-documentation-only-rebuild) has its own checksums but the same runtime. Installed Windows acceptance and live full-window compaction remain unqualified; this is not a stable release. [Setup and use](docs/SETUP-AND-USE.md) · [Windows acceptance](docs/qa/V0252-WINDOWS-PERSISTENCE-ACCEPTANCE.md).
 
@@ -58,7 +58,7 @@ See the [exact engineering receipt](docs/qa/FINAL-ENGINEERING-V024-20261105.md) 
 
 ## Luna engineering candidate
 
-Use the [v0.2.5.7 Alpha main build and checksums](docs/ENGINEERING-STATUS.md#8-december-2026-v0257-alpha-engineering-build). Older Luna and Meta artifacts are retained as historical evidence. Even Windows installers with the same product version and filename can have different source revisions and checksums.
+Use the [v0.2.5.7 Alpha main build and checksums](docs/ENGINEERING-STATUS.md#10-december-2026-v0257-alpha-engineering-build). Older Luna and Meta artifacts are retained as historical evidence. Even Windows installers with the same product version and filename can have different source revisions and checksums.
 
 The default model profile is **GPT-6 Luna · Standard**. Live inference is disabled in the default engineering build: no API key is required for local QA, and chat does not send requests. A separately gated Windows acceptance build uses the OpenAI Responses API for text only; an account, credential or model label alone does not qualify inference. The default engineering build does not enable new chat attachments or full-window context compaction.
 
