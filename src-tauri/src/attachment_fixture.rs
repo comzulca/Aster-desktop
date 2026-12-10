@@ -445,6 +445,42 @@ mod tests {
     }
 
     #[test]
+    fn pdf_timeout_fails_both_valid_and_expected_denial_cases() {
+        for code in ["native-two-page-pdf", "deny-pdf-page-overflow"] {
+            let selected = cases()
+                .unwrap()
+                .into_iter()
+                .filter(|case| case.code == code || case.code == "deny-source-overflow")
+                .collect();
+            let mut calls = 0;
+            let report = run_cases(
+                Ok(selected),
+                |_, _, _| {
+                    calls += 1;
+                    Err(ProcessingError::Timeout)
+                },
+                |_| panic!("a timed-out PDF worker must stop resource probes"),
+            );
+            assert_eq!(calls, 1);
+            assert_eq!(report.cases.len(), 2);
+            assert_eq!(report.cases[0].code, code);
+            assert_eq!(report.cases[0].status, "FAIL");
+            assert_eq!(report.cases[0].reason, "unexpected-fixture-timeout");
+            assert_eq!(report.cases[1].status, "NOT RUN");
+            assert_eq!(
+                report.resource_kill_checks.len(),
+                ResourceScenario::ALL.len()
+            );
+            assert!(report
+                .resource_kill_checks
+                .iter()
+                .all(|probe| probe.status == "NOT RUN"));
+            assert!(!report.all_passed);
+            assert!(!report.qualification_complete);
+        }
+    }
+
+    #[test]
     fn construction_is_closed_synthetic_and_bounded() {
         let cases = cases().unwrap();
         assert_eq!(cases.len(), 15);

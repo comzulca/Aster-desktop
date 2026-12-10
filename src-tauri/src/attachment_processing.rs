@@ -5,6 +5,8 @@ use image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageEncoder, ImageFor
 use sha2::{Digest, Sha256};
 use std::io::{Cursor, Write};
 use std::sync::atomic::AtomicBool;
+#[cfg(any(windows, test))]
+use std::time::Duration;
 
 pub const MAX_SOURCE_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_BATCH_SOURCE_BYTES: usize = 16 * 1024 * 1024;
@@ -514,6 +516,51 @@ fn render_pdf(_: &[u8]) -> Result<Vec<ProcessedPage>, ProcessingError> {
     Err(ProcessingError::Unsupported)
 }
 
+#[cfg(any(windows, test))]
+fn wait_for_pdf_completion(
+    mut check_completion: impl FnMut() -> Result<bool, ProcessingError>,
+    mut remaining: impl FnMut() -> Duration,
+    mut pause: impl FnMut(Duration),
+) -> Result<(), ProcessingError> {
+    while !remaining().is_zero() {
+        let completed = check_completion();
+        let time_left = remaining();
+        if time_left.is_zero() {
+            break;
+        }
+        if completed? {
+            return Ok(());
+        }
+        pause(time_left.min(Duration::from_millis(10)));
+    }
+    Err(ProcessingError::Timeout)
+}
+
+#[cfg(windows)]
+fn finish_pdf_operation<T>(
+    operation: &impl windows::core::Interface,
+    get_results: impl FnOnce() -> windows::core::Result<T>,
+    deadline: std::time::Instant,
+    stage: PdfFailureStage,
+) -> Result<T, ProcessingError> {
+    use windows_future::{AsyncStatus, IAsyncInfo};
+
+    let failure = ProcessingError::Pdf(stage);
+    let info = operation.cast::<IAsyncInfo>().map_err(|_| failure)?;
+    // The locked windows-future join can wait indefinitely when completion
+    // handler registration fails. Observe status directly on this MTA thread.
+    wait_for_pdf_completion(
+        || match info.Status().map_err(|_| failure)? {
+            AsyncStatus::Started => Ok(false),
+            AsyncStatus::Completed => Ok(true),
+            _ => Err(failure),
+        },
+        || deadline.saturating_duration_since(std::time::Instant::now()),
+        std::thread::sleep,
+    )?;
+    get_results().map_err(|_| failure)
+}
+
 #[cfg(windows)]
 fn admit_memory_stream_capabilities(can_read: bool, can_write: bool) -> windows::core::Result<()> {
     if can_read && can_write {
@@ -620,7 +667,7 @@ mod scoped_pdf_factories {
     {
         let factory = factory::<PdfDocument, IPdfDocumentStatics>()?;
         // Safety: the pinned generated stream ABI and async-operation output
-        // conversion are unchanged. The caller retains its original join/order.
+        // conversion are unchanged. The caller waits before using the document.
         unsafe {
             let mut result__ = core::mem::zeroed();
             (Interface::vtable(&factory).LoadFromStreamAsync)(
@@ -962,6 +1009,10 @@ fn render_pdf(bytes: &[u8]) -> Result<Vec<ProcessedPage>, ProcessingError> {
         }
     }
     // Dedicated child thread, before any Tauri/native app bootstrap. No STA pump.
+    // All native PDF waits share one budget. The parent Job deadline starts
+    // before child creation and still bounds any synchronous native call.
+    let deadline = std::time::Instant::now()
+        + Duration::from_secs(crate::attachment_worker::WORKER_WALL_SECONDS);
     // P9 TEST-ONLY BEGIN
     #[cfg(all(test, windows))]
     pdf_test_diagnostic::operation(
@@ -1023,10 +1074,16 @@ fn render_pdf(bytes: &[u8]) -> Result<Vec<ProcessedPage>, ProcessingError> {
         pdf_test_diagnostic::Edge::Enter,
     );
     // P9 TEST-ONLY END
-    let document = scoped_pdf_factories::load_document(&stream)
-        .map_err(fail(PdfFailureStage::LoadDocument))?
-        .join()
-        .map_err(fail(PdfFailureStage::LoadDocument))?;
+    let document = {
+        let load = scoped_pdf_factories::load_document(&stream)
+            .map_err(fail(PdfFailureStage::LoadDocument))?;
+        finish_pdf_operation(
+            &load,
+            || load.GetResults(),
+            deadline,
+            PdfFailureStage::LoadDocument,
+        )?
+    };
     // P9 TEST-ONLY BEGIN
     #[cfg(all(test, windows))]
     pdf_test_diagnostic::operation(
@@ -1176,10 +1233,17 @@ fn render_pdf(bytes: &[u8]) -> Result<Vec<ProcessedPage>, ProcessingError> {
             pdf_test_diagnostic::Edge::Enter,
         );
         // P9 TEST-ONLY END
-        page.RenderWithOptionsToStreamAsync(&output.adapter, &options)
-            .map_err(fail(PdfFailureStage::RenderPage))?
-            .join()
-            .map_err(fail(PdfFailureStage::RenderPage))?;
+        {
+            let render = page
+                .RenderWithOptionsToStreamAsync(&output.adapter, &options)
+                .map_err(fail(PdfFailureStage::RenderPage))?;
+            finish_pdf_operation(
+                &render,
+                || render.GetResults(),
+                deadline,
+                PdfFailureStage::RenderPage,
+            )?;
+        }
         // P9 TEST-ONLY BEGIN
         #[cfg(all(test, windows))]
         pdf_test_diagnostic::operation(
@@ -1259,6 +1323,68 @@ fn render_pdf(bytes: &[u8]) -> Result<Vec<ProcessedPage>, ProcessingError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn pdf_wait_observes_completion_without_a_callback() {
+        let mut statuses = [false, false, true].into_iter();
+        let mut pauses = Vec::new();
+        wait_for_pdf_completion(
+            || Ok(statuses.next().unwrap()),
+            || Duration::from_secs(1),
+            |duration| pauses.push(duration),
+        )
+        .unwrap();
+        assert_eq!(statuses.next(), None);
+        assert_eq!(pauses, [Duration::from_millis(10); 2]);
+    }
+
+    #[test]
+    fn pdf_wait_bounds_a_pending_render_by_the_remaining_budget() {
+        let remaining = Cell::new(Duration::from_millis(25));
+        let mut pauses = Vec::new();
+        let result = wait_for_pdf_completion(
+            || Ok(false),
+            || remaining.get(),
+            |duration| {
+                pauses.push(duration);
+                remaining.set(remaining.get() - duration);
+            },
+        );
+        assert_eq!(result, Err(ProcessingError::Timeout));
+        assert_eq!(pauses, [10, 10, 5].map(Duration::from_millis));
+    }
+
+    #[test]
+    fn pdf_wait_propagates_status_failures_without_sleeping() {
+        let failure = ProcessingError::Pdf(PdfFailureStage::LoadDocument);
+        let result = wait_for_pdf_completion(
+            || Err(failure),
+            || Duration::from_secs(1),
+            |_| panic!("a failed status query must end the wait"),
+        );
+        assert_eq!(result, Err(failure));
+    }
+
+    #[test]
+    fn pdf_wait_classifies_late_status_results_as_timeout() {
+        for status in [
+            Ok(true),
+            Err(ProcessingError::Pdf(PdfFailureStage::RenderPage)),
+        ] {
+            let remaining = Cell::new(Duration::from_millis(1));
+            let result = wait_for_pdf_completion(
+                || {
+                    remaining.set(Duration::ZERO);
+                    status
+                },
+                || remaining.get(),
+                |_| panic!("an expired wait must end immediately"),
+            );
+            assert_eq!(result, Err(ProcessingError::Timeout));
+        }
+    }
+
     #[test]
     fn normalisation_diagnostics_preserve_limit_and_boundary_errors() {
         for error in [
