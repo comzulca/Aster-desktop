@@ -16,7 +16,7 @@ The release archive, model and licenses have separate upstream identities in [th
 | --- | --- |
 | Target | Windows x64 / MSVC; Windows 11 owner target, hosted Windows Server image for CI |
 | Node | 24, `>=24.15.0 <25` |
-| Package manager | Corepack / `pnpm@11.28.13` from [package.json](../package.json) |
+| Package manager | Corepack / `pnpm@11.29.0` from [package.json](../package.json) |
 | Rust | 1.97.0 with rustfmt and Clippy from [rust-toolchain.toml](../rust-toolchain.toml) |
 | Native prerequisites | Microsoft C++ build tools and WebView2; Tauri requirements |
 | Reproducible inputs | [pnpm-lock.yaml](../pnpm-lock.yaml), [Cargo.lock](../src-tauri/Cargo.lock), reviewed vendored sources and resource identities |
