@@ -68,7 +68,12 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: '24.24.0'
+      - name: Verify Node.js toolchain
+        run: >-
+          node -e "const {node,undici}=process.versions;
+          console.log('Node.js '+node+'; bundled Undici '+undici);
+          if(node!=='24.24.0'||undici!=='7.30.4') process.exitCode=1;"
       - name: Install exact locked dependencies
         run: |
           corepack pnpm --version
@@ -123,7 +128,12 @@ jobs:
           fetch-depth: 2
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: '24.24.0'
+      - name: Verify Node.js toolchain
+        run: >-
+          node -e "const {node,undici}=process.versions;
+          console.log('Node.js '+node+'; bundled Undici '+undici);
+          if(node!=='24.24.0'||undici!=='7.30.4') process.exitCode=1;"
       - name: Require a committed Rust lockfile
         shell: pwsh
         run: |
@@ -437,7 +447,12 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: '24.24.0'
+      - name: Verify Node.js toolchain
+        run: >-
+          node -e "const {node,undici}=process.versions;
+          console.log('Node.js '+node+'; bundled Undici '+undici);
+          if(node!=='24.24.0'||undici!=='7.30.4') process.exitCode=1;"
       - name: Restore exact frontend and pinned Rust inputs
         shell: pwsh
         run: |
