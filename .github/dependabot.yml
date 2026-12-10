@@ -14,11 +14,13 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
-    # PR #44 splits the reviewed WinRT ABI cohort. Other updates stay enabled.
-    # A coordinated windows/windows-future migration needs separate review.
+    # Review breaking WinRT upgrades together with the native PDF async types.
+    # Ignore scheduled version updates by type so security updates stay eligible.
     ignore:
+      - dependency-name: windows
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: windows-future
-        versions: ["0.100.x"]
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: github-actions
     directory: /
