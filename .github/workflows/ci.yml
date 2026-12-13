@@ -405,7 +405,7 @@ jobs:
           } | ConvertTo-Json | Tee-Object -FilePath reports/projects-persistence-fixture.json
       - name: RustSec advisory gate
         run: |
-          cargo install cargo-audit --locked --version 0.22.2
+          cargo install cargo-audit --locked --version 0.23.0
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo audit --file src-tauri/Cargo.lock
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
