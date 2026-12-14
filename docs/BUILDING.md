@@ -55,10 +55,11 @@ from normal Aster startup and does not assert that every later launch will
 succeed. A SmartScreen block before Setup opens is not exit 10 or 11 and does
 not qualify this prerequisite. See the [Windows security QA record](qa/V0251-WINDOWS-SECURITY-REMEDIATION.md#follow-up-native-review-deadline-and-distribution-boundary).
 
-The small change to the [vendored NSIS template](../src-tauri/windows/installer.nsi)
-calls the prerequisite in `.onInit`. Tauri's generic pre-install hook runs
-after an earlier maintenance page that can remove an old installation. The
-reference is [Tauri CLI 2.12.6, source 9319e539](https://github.com/tauri-apps/tauri/blob/9319e539f34237035cb4693bed9246660bc0a926/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi)
+The [vendored NSIS template](../src-tauri/windows/installer.nsi) calls the
+prerequisite in `.onInit`. Tauri's generic pre-install hook runs after an earlier
+maintenance page that can remove an old installation. Aster also guards the
+install and uninstall sections against directories belonging to Aster Desktop 2.
+The reference is [Tauri CLI 2.13.1, source e8a79864](https://github.com/tauri-apps/tauri/blob/e8a798648533627cda58889c09ec970a47e56dc8/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi)
 (Tauri Contributors, licensed under [Apache-2.0](../LICENSE) for this reuse).
 Its original SHA-256 and the only permitted local delta are checked by
 [`test_webview2_prerequisite.py`](../scripts/ci/test_webview2_prerequisite.py).
@@ -66,7 +67,7 @@ An upgrade of the Tauri CLI requires a reviewed rebase of that template.
 
 ## Frontend maintenance cohort
 
-Use the declared Node and pnpm versions with the frozen lockfile. The frontend resolves Tauri API 2.13.0, Tauri CLI 2.13.0, user-event 14.6.14, jsdom 31.0.1, Vitest 5.1.2 and Vite 8.4.2 with PostCSS 8.5.34. The npm lockfile's Undici 8.14.1 is separate from Node's bundled Undici. The application Cargo lock resolves Serde 1.0.230 and serde_json 1.0.157.
+Use the declared Node and pnpm versions with the frozen [frontend lockfile](../pnpm-lock.yaml). It records the resolved Tauri API, Tauri CLI, Testing Library, jsdom, Vitest and Vite versions. The frontend lockfile has its own Undici dependency alongside the copy bundled with Node. The application Cargo lock resolves Serde 1.0.230 and serde_json 1.0.157.
 
 The Office host’s direct `windows-sys` dependency resolves to `0.101.0`. The reviewed WinRT group remains `windows`/`windows-core` `0.62.2` and `windows-future` `0.3.2`.
 

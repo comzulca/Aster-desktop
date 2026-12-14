@@ -1,4 +1,4 @@
-"""Verify the precise Tauri CLI 2.12.6 NSIS transform without running a PE."""
+"""Verify the precise Tauri CLI 2.13.1 NSIS transform without running a PE."""
 
 import argparse
 import hashlib
@@ -8,7 +8,7 @@ import unittest
 
 # Tauri CLI's bundle_project patches the first token, writes NSIS, then
 # restores the unpatched build binary. Match its pinned transform exactly:
-# https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.12.6/crates/tauri-bundler/src/bundle.rs
+# https://github.com/tauri-apps/tauri/blob/e8a798648533627cda58889c09ec970a47e56dc8/crates/tauri-bundler/src/bundle.rs
 UNBUNDLED = b"__TAURI_BUNDLE_TYPE_VAR_UNK"
 NSIS = b"__TAURI_BUNDLE_TYPE_VAR_NSS"
 MAX_BINARY = 256 * 1024 * 1024
