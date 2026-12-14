@@ -16,7 +16,7 @@ The release archive, model and licenses have separate upstream identities in [th
 | --- | --- |
 | Target | Windows x64 / MSVC; Windows 11 owner target, hosted Windows Server image for CI |
 | Node | CI: `24.24.0` with bundled Undici `7.30.4`; supported local engine: `>=24.15.0 <25`. Use the CI pin for reproduction. |
-| Package manager | Corepack / `pnpm@11.29.0` from [package.json](../package.json) |
+| Package manager | Corepack / `pnpm@11.29.1` from [package.json](../package.json) |
 | Rust | 1.97.0 with rustfmt and Clippy from [rust-toolchain.toml](../rust-toolchain.toml) |
 | Native prerequisites | Microsoft C++ build tools and WebView2; Tauri requirements |
 | Reproducible inputs | [pnpm-lock.yaml](../pnpm-lock.yaml), [Cargo.lock](../src-tauri/Cargo.lock), reviewed vendored sources and resource identities |
@@ -55,10 +55,11 @@ from normal Aster startup and does not assert that every later launch will
 succeed. A SmartScreen block before Setup opens is not exit 10 or 11 and does
 not qualify this prerequisite. See the [Windows security QA record](qa/V0251-WINDOWS-SECURITY-REMEDIATION.md#follow-up-native-review-deadline-and-distribution-boundary).
 
-The small change to the [vendored NSIS template](../src-tauri/windows/installer.nsi)
-calls the prerequisite in `.onInit`. Tauri's generic pre-install hook runs
-after an earlier maintenance page that can remove an old installation. The
-reference is [Tauri CLI 2.12.6, source 9319e539](https://github.com/tauri-apps/tauri/blob/9319e539f34237035cb4693bed9246660bc0a926/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi)
+The [vendored NSIS template](../src-tauri/windows/installer.nsi) calls the
+prerequisite in `.onInit`. Tauri's generic pre-install hook runs after an earlier
+maintenance page that can remove an old installation. Aster also guards the
+install and uninstall sections against directories belonging to Aster Desktop 2.
+The reference is [Tauri CLI 2.13.1, source e8a79864](https://github.com/tauri-apps/tauri/blob/e8a798648533627cda58889c09ec970a47e56dc8/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi)
 (Tauri Contributors, licensed under [Apache-2.0](../LICENSE) for this reuse).
 Its original SHA-256 and the only permitted local delta are checked by
 [`test_webview2_prerequisite.py`](../scripts/ci/test_webview2_prerequisite.py).
