@@ -66,7 +66,7 @@ An upgrade of the Tauri CLI requires a reviewed rebase of that template.
 
 ## Frontend maintenance cohort
 
-Use the declared Node and pnpm versions with the frozen lockfile. The frontend resolves Tauri API 2.13.0, Tauri CLI 2.13.0, user-event 14.6.15, jsdom 31.2.0, Vitest 5.1.2 and Vite 8.4.2 with PostCSS 8.5.34. The npm lockfile's Undici 8.14.1 is separate from Node's bundled Undici. The application Cargo lock resolves Serde 1.0.230 and serde_json 1.0.157.
+Use the declared Node and pnpm versions with the frozen [frontend lockfile](../pnpm-lock.yaml). It records the resolved Tauri API, Tauri CLI, Testing Library, jsdom, Vitest and Vite versions. The frontend lockfile has its own Undici dependency alongside the copy bundled with Node. The application Cargo lock resolves Serde 1.0.230 and serde_json 1.0.157.
 
 The Office host’s direct `windows-sys` dependency resolves to `0.101.0`. The reviewed WinRT group remains `windows`/`windows-core` `0.62.2` and `windows-future` `0.3.2`.
 
