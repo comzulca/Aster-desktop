@@ -8,21 +8,14 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 TAURI = ROOT / "src-tauri"
-UPSTREAM_SHA256 = "d00089d3b1a2c4a30d7b6e098079100cb8f25e980f84d4515aca4597b95e967d"
+UPSTREAM_SHA256 = "e313b8af98f5359f0008aeff78138e3b29e905537d79a30f4c709eaccecf4c10"
 ATTRIBUTION = (
-    "; Modified from Tauri CLI 2.12.6 (Tauri Contributors, Apache-2.0); "
+    "; Modified from Tauri CLI 2.13.1 (Tauri Contributors, Apache-2.0); "
     "see docs/BUILDING.md.\n"
 )
 ON_INIT_INSERT = (
     "  ; Aster prerequisite: fail before the maintenance page can remove an old installation.\n"
     "  !insertmacro ASTER_WEBVIEW2_PREREQUISITE\n"
-)
-
-
-UPGRADE_PROMPT_VAR = "Var ExistingVersionKind\n"
-UPGRADE_PROMPT_COPY = (
-    "    ; Tauri CLI 2.13 language files use this name; older files still read $R4.\n"
-    "    StrCpy $ExistingVersionKind $R4\n"
 )
 
 
@@ -58,28 +51,19 @@ class PrerequisiteSource(unittest.TestCase):
         template = (TAURI / self.nsis["template"]).read_text(encoding="utf-8")
         self.assertTrue(template.startswith(ATTRIBUTION))
         self.assertEqual(template.count(ON_INIT_INSERT), 1)
-        self.assertIn(ON_INIT_INSERT, template.split("Function .onInit\n")[1].split("FunctionEnd")[0])
+        initialiser = template.split("Function .onInit\n", 1)[1].split("FunctionEnd\n", 1)[0]
+        self.assertTrue(initialiser.endswith(ON_INIT_INSERT))
         original = template.removeprefix(ATTRIBUTION).replace(ON_INIT_INSERT, "", 1)
         for phase, guard in COLLISION_GUARDS.items():
             self.assertEqual(template.count(guard), 1)
             self.assertTrue(template.split(f"Section {phase}\n", 1)[1].startswith(guard))
             original = original.replace(guard, "", 1)
-        for reviewed in (UPGRADE_PROMPT_VAR, UPGRADE_PROMPT_COPY):
-            self.assertEqual(template.count(reviewed), 1)
-            original = original.replace(reviewed, "", 1)
         self.assertEqual(hashlib.sha256(original.encode("utf-8")).hexdigest(), UPSTREAM_SHA256)
 
-    def test_upgrade_prompt_keeps_both_tauri_language_contracts(self):
+    def test_maintenance_uses_bundled_helper_with_downgrades_disabled(self):
         template = (TAURI / self.nsis["template"]).read_text(encoding="utf-8")
-        page = template.split("Function PageReinstall\n", 1)[1].split("FunctionEnd", 1)[0]
-        self.assertIn(UPGRADE_PROMPT_VAR, template.split("Function PageReinstall\n", 1)[0])
-        self.assertIn('StrCpy $R4 "$(older)"', page)
-        self.assertIn('StrCpy $R4 "$(unknown)"', page)
-        same_version, upgrade = page.split("${ElseIf} $R0 = 1", 1)
-        upgrade = upgrade.split("${ElseIf} $R0 = -1", 1)[0]
-        self.assertIn(UPGRADE_PROMPT_COPY + '    StrCpy $R1 "$(olderOrUnknownVersionInstalled)"', upgrade)
-        self.assertIn('StrCpy $R1 "$(alreadyInstalledLong)"', same_version)
-        self.assertNotIn("$ExistingVersionKind", same_version)
+        self.assertIs(self.windows["allowDowngrades"], False)
+        self.assertIn('!include "pages\\reinstall.nsh"\nPage custom PageReinstall PageLeaveReinstall', template)
 
     def test_primary_bundle_keeps_existing_windows_identity(self):
         self.assertEqual(self.config["identifier"], "com.comzulca.aster-desktop")
