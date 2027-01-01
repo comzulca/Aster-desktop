@@ -67,11 +67,11 @@ An upgrade of the Tauri CLI requires a reviewed rebase of that template.
 
 ## Frontend maintenance cohort
 
-Use the declared Node and pnpm versions with the frozen [frontend lockfile](../pnpm-lock.yaml). It records the resolved Tauri API, Tauri CLI, Testing Library, jsdom, Vitest and Vite versions. The frontend lockfile has its own Undici dependency alongside the copy bundled with Node. The application Cargo lock resolves Serde 1.0.230 and serde_json 1.0.157.
+Use the declared Node and pnpm versions with the frozen [frontend lockfile](../pnpm-lock.yaml). It records the resolved Tauri API, Tauri CLI, Testing Library, jsdom, Vitest and Vite versions. The frontend lockfile has its own Undici dependency alongside the copy bundled with Node. The application Cargo lock resolves Serde 1.0.230 and serde_json 1.0.158.
 
 The Office host’s direct `windows-sys` dependency resolves to `0.101.0`. The reviewed WinRT group remains `windows`/`windows-core` `0.62.2` and `windows-future` `0.3.2`.
 
-The application Cargo lock resolves cc 1.11.3, pin-project-lite 0.2.19, crc32fast 1.5.6, direct getrandom 0.4.4, serde_with 3.25.0 and serde_with_macros 3.25.0. The application and standalone scheduler fixture resolve `serde_json 1.0.157`; the fixture manifest pins that exact version. Standalone QA fixtures use their own lockfiles. The [23 November review](ENGINEERING-STATUS.md#23-november-2026) records the transitive updates and retained constraints from that checkpoint. The [maintenance notes](RELEASE-NOTES-v0.2.4.md#dependency-maintenance--20-november-2026) link the candidate checks and main workflow. The [19 November review](qa/DEPENDENCY-REVIEW-20261119.md) explains the retained Windows ABI and vendored JPEG constraints.
+The application Cargo lock resolves cc 1.17.0, pin-project-lite 0.2.19, crc32fast 1.5.6, direct getrandom 0.4.4, serde_with 3.25.0 and serde_with_macros 3.25.0. The application and standalone scheduler fixture resolve `serde_json 1.0.158`; the fixture manifest pins that exact version. Standalone QA fixtures use their own lockfiles. The [23 November review](ENGINEERING-STATUS.md#23-november-2026) records the transitive updates and retained constraints from that checkpoint. The [maintenance notes](RELEASE-NOTES-v0.2.4.md#dependency-maintenance--20-november-2026) link the candidate checks and main workflow. The [19 November review](qa/DEPENDENCY-REVIEW-20261119.md) explains the retained Windows ABI and vendored JPEG constraints.
 
 ## Source validation
 
