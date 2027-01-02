@@ -1,5 +1,7 @@
 # Meta Model API / Muse Spark 1.3 Contributor
 
+> **Current applicability — 2 January 2027:** This is the earlier Meta profile, not the current default model or an available inference route in the v0.2.5.7 Alpha. Saved conversations and protected derivatives remain local; earlier consent, credentials and unresolved reservations do not transfer to Luna. See the [current Luna text contract](luna-text.md) and [source checkpoint](../ENGINEERING-STATUS.md#2-january-2027-source-and-installation-checkpoint). Dated evidence below is preserved.
+
 Current implemented pair: `meta_model_api` / **`muse-spark-1.3-contributor`**, reviewed on 25 November 2026 in the [Windows lifecycle review](../qa/RELEASE-LIFECYCLE-20261125.md). IPC protocol 5 / financial policy 4. [Maintenance and final delivery receipt](https://github.com/comzulca/Aster-desktop/pull/70). This is the default and only inference model; Standard tier, other model versions, retired providers, arbitrary endpoints and fallback remain unavailable.
 
 ## Source-pinned access contract

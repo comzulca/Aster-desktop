@@ -1,6 +1,6 @@
 # Source checks and Windows engineering builds
 
-For the current v0.2.5.7 Alpha, use the [10 December main build record](ENGINEERING-STATUS.md#10-december-2026-v0257-alpha-engineering-build). The source uses `0.2.5+7`; Windows reports `0.2.5.7`. The unsigned GPT-6 Luna engineering build is offline and does not enable real key entry. Each rebuild needs its own source, run and checksums.
+For the current v0.2.5.7 Alpha, use the [2 January source and installation checkpoint](ENGINEERING-STATUS.md#2-january-2027-source-and-installation-checkpoint). The source uses `0.2.5+7`; Windows reports `0.2.5.7`. The unsigned GPT-6 Luna engineering build is offline and does not enable real key entry. Each rebuild needs its own source, run and checksums.
 
 For the historical 23 November v0.2.5 baseline, the [build and security review](qa/SECURITY-REVIEW-V025-20261123.md) records the source, run, installer hash and outstanding tests for `a8d6123`. The [2 December v0.2.5.2 engineering build record](ENGINEERING-STATUS.md#2-december-2026-v0252-engineering-build) retains IPC protocol 6 and financial policy 4. The package uses `0.2.5+2` metadata; the unsigned Windows artifact gate expects a four-part product version of `0.2.5.2`. Read [AGENTS.md](../AGENTS.md) and the [current status](ENGINEERING-STATUS.md) before changes. Resolve build inputs from the pinned declarations and frozen locks. The [docs-only rebuild](ENGINEERING-STATUS.md#2-december-2026-documentation-only-rebuild) has its own commit and digests; the runtime reference record is not a moving link to the newest Actions artifact.
 
@@ -67,11 +67,22 @@ An upgrade of the Tauri CLI requires a reviewed rebase of that template.
 
 ## Frontend maintenance cohort
 
-Use the declared Node and pnpm versions with the frozen [frontend lockfile](../pnpm-lock.yaml). It records the resolved Tauri API, Tauri CLI, Testing Library, jsdom, Vitest and Vite versions. The frontend lockfile has its own Undici dependency alongside the copy bundled with Node. The application Cargo lock resolves Serde 1.0.230 and serde_json 1.0.158.
+Use the declared Node and pnpm versions with the frozen [frontend lockfile](../pnpm-lock.yaml). It records the resolved Tauri API, Tauri CLI, Testing Library, jsdom, Vitest and Vite versions. At the 2 January source checkpoint, the resolved direct frontend cohort is:
+
+| Package | Resolved version |
+| --- | --- |
+| Tauri API / CLI | 2.13.0 / 2.13.1 |
+| React / React DOM | 19.3.1 / 19.3.1 |
+| React / React DOM types | 19.3.4 / 19.3.0 |
+| Testing Library React / user-event | 16.3.3 / 14.6.15 |
+| jsdom / Vitest | 31.3.0 / 5.1.2 |
+| Vite / TypeScript | 8.4.6 / 7.1.2 |
+
+The frontend lockfile resolves Undici 8.14.1 separately from the copy bundled with Node (7.30.4). The application Cargo lock resolves Serde 1.0.230 and serde_json 1.0.158.
 
 The Office host’s direct `windows-sys` dependency resolves to `0.101.0`. The reviewed WinRT group remains `windows`/`windows-core` `0.62.2` and `windows-future` `0.3.2`.
 
-The application Cargo lock resolves cc 1.17.0, pin-project-lite 0.2.19, crc32fast 1.5.6, direct getrandom 0.4.4, serde_with 3.25.0 and serde_with_macros 3.25.0. The application and standalone scheduler fixture resolve `serde_json 1.0.158`; the fixture manifest pins that exact version. Standalone QA fixtures use their own lockfiles. The [23 November review](ENGINEERING-STATUS.md#23-november-2026) records the transitive updates and retained constraints from that checkpoint. The [maintenance notes](RELEASE-NOTES-v0.2.4.md#dependency-maintenance--20-november-2026) link the candidate checks and main workflow. The [19 November review](qa/DEPENDENCY-REVIEW-20261119.md) explains the retained Windows ABI and vendored JPEG constraints.
+The application Cargo lock resolves cc 1.17.0, pin-project-lite 0.2.19, crc32fast 1.5.6, direct getrandom 0.4.4, serde_with 3.25.0 and serde_with_macros 3.25.0. The application and standalone scheduler fixture resolve `serde_json 1.0.158`; the fixture manifest pins that exact version. The application lock also resolves Tokio 1.55.1, reqwest 0.13.6, sha2 0.11.3, zune-core 0.5.6 and field-offset 0.3.8. The reviewed zune-jpeg 0.5.15 remains vendored. Standalone QA fixtures use their own manifests and lockfiles; the scheduler and codec fixtures must remain aligned with their applicable host dependencies. See [PR #159](https://github.com/comzulca/Aster-desktop/pull/159) for the candidate change and [current evidence](ENGINEERING-STATUS.md#2-january-2027-source-and-installation-checkpoint) for integration provenance. The [23 November review](ENGINEERING-STATUS.md#23-november-2026) records the transitive updates and retained constraints from that checkpoint. The [maintenance notes](RELEASE-NOTES-v0.2.4.md#dependency-maintenance--20-november-2026) link the candidate checks and main workflow. The [19 November review](qa/DEPENDENCY-REVIEW-20261119.md) explains the retained Windows ABI and vendored JPEG constraints.
 
 ## Source validation
 
