@@ -24,7 +24,7 @@ Full license: [Apache License, Version 2.0](https://www.apache.org/licenses/LICE
 
 A Windows 11 desktop assistant by Computación Zuliana C.A. (COMZULCA), built with Tauri, Rust, React and TypeScript. The trusted native host owns credentials, document custody, exact disclosure review and spending admission.
 
-**Current Windows engineering reference: v0.2.5.7 Alpha (GPT-6 Luna).** See the [10 December main build and checksums](docs/ENGINEERING-STATUS.md#10-december-2026-v0257-alpha-engineering-build) and [setup guide](docs/SETUP-AND-USE.md#luna-engineering-candidate). Use this unsigned installer for offline QA only; do not enter a real API key.
+**Current Windows engineering reference: v0.2.5.7 Alpha (GPT-6 Luna).** See the [2 January source and installation checkpoint](docs/ENGINEERING-STATUS.md#2-january-2027-source-and-installation-checkpoint) and [setup guide](docs/SETUP-AND-USE.md#luna-engineering-candidate). The checkpoint distinguishes merged source, the last completed main installer and its retention deadline. Unsigned engineering installers are for offline QA only; do not enter a real API key.
 
 **Earlier Meta engineering reference: 0.2.5.2** (package version `0.2.5+2`). [PR #108](https://github.com/comzulca/Aster-desktop/pull/108) adds the read-only **Refresh Projects** action and shows the exact source commit and build type in **About Aster**. [PR #113](https://github.com/comzulca/Aster-desktop/pull/113) adds the London month refresh and labels the built-in and imported Obsidian skills distinctly. The runtime reference package and its separate ZIP and EXE hashes are in the [2 December engineering build record](docs/ENGINEERING-STATUS.md#2-december-2026-v0252-engineering-build). The [docs-only rebuild](docs/ENGINEERING-STATUS.md#2-december-2026-documentation-only-rebuild) has its own checksums but the same runtime. Installed Windows acceptance and live full-window compaction remain unqualified; this is not a stable release. [Setup and use](docs/SETUP-AND-USE.md) · [Windows acceptance](docs/qa/V0252-WINDOWS-PERSISTENCE-ACCEPTANCE.md).
 
@@ -58,11 +58,11 @@ See the [exact engineering receipt](docs/qa/FINAL-ENGINEERING-V024-20261105.md) 
 
 ## Luna engineering candidate
 
-Use the [v0.2.5.7 Alpha main build and checksums](docs/ENGINEERING-STATUS.md#10-december-2026-v0257-alpha-engineering-build). Older Luna and Meta artifacts are retained as historical evidence. Even Windows installers with the same product version and filename can have different source revisions and checksums.
+Use the [current source and installation checkpoint](docs/ENGINEERING-STATUS.md#2-january-2027-source-and-installation-checkpoint) to select a source-bound installer. The 10 December artifact has expired; a newer source revision requires its own build receipt. Older Luna and Meta artifacts are retained as historical evidence. Even Windows installers with the same product version and filename can have different source revisions and checksums.
 
 The default model profile is **GPT-6 Luna · Standard**. Live inference is disabled in the default engineering build: no API key is required for local QA, and chat does not send requests. A separately gated Windows acceptance build uses the OpenAI Responses API for text only; an account, credential or model label alone does not qualify inference. The default engineering build does not enable new chat attachments or full-window context compaction.
 
-Projects, local dictation and other local features can be tested without a provider key. Saved Meta conversations and derivatives remain viewable locally but are not sent as Luna context. An unresolved historical charge stays attached to the original provider and account. See the [Luna setup and acceptance guide](docs/SETUP-AND-USE.md#luna-engineering-candidate).
+Projects, local dictation, UTC Scheduled Tasks and local Addons workflows can be tested without a provider key. See the [local Alpha workflows](docs/SETUP-AND-USE.md#local-alpha-workflows). Saved Meta conversations and derivatives remain viewable locally but are not sent as Luna context. An unresolved historical charge stays attached to the original provider and account. See the [Luna setup and acceptance guide](docs/SETUP-AND-USE.md#luna-engineering-candidate).
 
 ## Earlier Meta build behaviour
 
@@ -72,9 +72,11 @@ Projects, local dictation and other local features can be tested without a provi
 - Eligible conversations and processed derivatives use protected local storage. Temporary originals and disclosure grants are not restored after restart.
 - Personalization stays local. Skills/Plugins are bounded inert content; the built-in GitHub connector has separately controlled authentication/read routes. Runtime GitHub writes and automatic full-window compaction remain unavailable.
 
-[Attachment contract](docs/providers/attachments.md) · [Provider contract](docs/providers/meta-muse-spark-1.3-contributor.md) · [Transport](docs/providers/transport.md) · [Maintenance specification](docs/specs/SPEC-0007.md)
+[Earlier attachment contract](docs/providers/attachments.md) · [Earlier Meta provider contract](docs/providers/meta-muse-spark-1.3-contributor.md) · [Earlier Meta transport](docs/providers/transport.md) · [Maintenance specification](docs/specs/SPEC-0007.md)
 
 ## Contributor privacy, access and credentials
+
+The following Contributor-specific rules are retained for the earlier Meta profile. For the current Alpha, see the [Luna text contract](docs/providers/luna-text.md); no live key entry is enabled in the default build.
 
 Contributor content may be used for training. Personal, sensitive and confidential content, including code that must remain confidential, is prohibited. An eligibility declaration or encryption of local history does not override that rule. Use only synthetic or eligible public content and review each complete outbound request in the native Windows dialogue.
 

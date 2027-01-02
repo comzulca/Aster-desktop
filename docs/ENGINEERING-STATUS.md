@@ -1,5 +1,51 @@
 # Current engineering status
 
+## 2 January 2027: source and installation checkpoint
+
+The latest integrated source at this review is [`78c834d3c035656a31aaffaa44015d601089a497`](https://github.com/comzulca/Aster-desktop/commit/78c834d3c035656a31aaffaa44015d601089a497), after squash integration of [PR #159](https://github.com/comzulca/Aster-desktop/pull/159). Package metadata remains `0.2.5+7`; Windows reports `0.2.5.7`. The PR workflow [53187420783](https://github.com/comzulca/Aster-desktop/actions/runs/53187420783), attempt 1, completed 1 January 2027 at 19:52:54 UTC with all five mandatory jobs successful. Its test-merge checkout `716ec6037ab5ab19f4fb822af59194d73c446470` and merged main have identical tree `2fc59b5ee14e0dd059391142ee02dded050af30e`, but different commit identities. The PR package is not an actual-main installer.
+
+At this checkpoint the new [main push run 53283008437](https://github.com/comzulca/Aster-desktop/actions/runs/53283008437) was in progress. Do not claim that an installer from the merged revision has passed before its own completed run and source-bound receipt are available. The [last completed main build recorded below](#1-january-2027-earlier-main-build) is available for earlier-source offline QA, not validation of PR #159's dependency changes. GitHub Releases returned no published releases at the checkpoint; disabled startup discovery is not proof of release availability.
+
+PR #159 updates direct and transitive dependency locks, including reqwest 0.13.6, serde_json 1.0.158, sha2 0.11.3, crc32fast 1.5.6, zune-core 0.5.6 and field-offset 0.3.8. The reviewed WinRT group (windows/windows-core 0.62.2 and windows-future 0.3.2) and vendored zune-jpeg 0.5.15 remain constrained. See the [build cohort](BUILDING.md#frontend-maintenance-cohort) for resolved pins and the [reconciliation record](qa/DOCUMENTATION-RECONCILIATION-20270102.md) for scope and verification.
+
+### PR #159 candidate package evidence
+
+| Item | Recorded value |
+| --- | --- |
+| Test-merge checkout | `716ec6037ab5ab19f4fb822af59194d73c446470` |
+| ZIP | [Artifact 18421848949](https://github.com/comzulca/Aster-desktop/actions/runs/53187420783/artifacts/18421848949), 66,514,265 bytes, expires 2027-01-15T19:52:45Z |
+| ZIP SHA-256 (Actions metadata) | `e2a054d8e201c0820b41863fd7573905bd07b771936b69da6a39c843f14dfd72` |
+| EXE | `Aster Desktop_0.2.5+7_x64-setup.exe`, 89,803,260 bytes, Authenticode `NotSigned` |
+| EXE SHA-256 ([packaging job](https://github.com/comzulca/Aster-desktop/actions/runs/53187420783/job/164711749321)) | `bc6a3a7054406e30fd58f221abc3c076a9b87c318a9f89edaebea7831ecddc0d` |
+
+The hosted package job passed the fifteen codec and six resource probes, CPU receipt and packaged speech probe; qualification remains incomplete. These values were checked against hosted metadata and logs, not independently downloaded ZIP/EXE bytes. The default engineering build is offline only; the package is neither a stable release nor a signed or installed qualification.
+
+## 1 January 2027: earlier main build
+
+| Item | Recorded value |
+| --- | --- |
+| Checked-out main source | [`682bd4d39318c9e4bb8fb0b8924376485d595e30`](https://github.com/comzulca/Aster-desktop/commit/682bd4d39318c9e4bb8fb0b8924376485d595e30) |
+| Hosted CI | [Run 53118491590](https://github.com/comzulca/Aster-desktop/actions/runs/53118491590), attempt 1, all five jobs successful; completed 2027-01-01T09:42:31Z |
+| ZIP | [Artifact 18393184440](https://github.com/comzulca/Aster-desktop/actions/runs/53118491590/artifacts/18393184440), 66,515,838 bytes, expires 2027-01-15T09:42:24Z |
+| ZIP SHA-256 (Actions metadata) | `634dcef2207d57e1c4cbccadf43be02d4591f6712463a67347a03d6226802355` |
+| EXE | `Aster Desktop_0.2.5+7_x64-setup.exe`, 89,902,618 bytes, Authenticode `NotSigned` |
+| EXE SHA-256 ([packaging job](https://github.com/comzulca/Aster-desktop/actions/runs/53118491590/job/164492263324)) | `7d3e5364bd50742fe87b3efeb5ea09383bf80df86cd03a6be15edc25b77602c6` |
+
+This prior actual-main build passed the fifteen codec and six resource probes, CPU receipt and packaged speech probe. Metadata and log values were observed, not independently verified against downloaded bytes. Verify the ZIP and extracted EXE separately before testing, and match the embedded source in About Aster. If the artifact expires, use only a retained byte-matching copy or obtain a new source-bound receipt. Keep Windows protections enabled; do not enter a real API key. The 10 December artifact and other earlier receipts below remain historical.
+
+## Current Alpha capabilities
+
+| Area | Current source boundary | Evidence limit |
+| --- | --- | --- |
+| Chat and credentials | GPT-6 Luna · Standard; default profile cannot send or accept a real provider key. Separate `luna-live-acceptance` feature is text-only. | [Luna contract](providers/luna-text.md); no live account acceptance. |
+| Attachments and history | No new chat attachment import; existing protected history/derivatives remain viewable locally. Legacy Meta content is not Luna context. | Codec and resource probes do not qualify live media; full-window compaction remains unavailable. |
+| Local data and reminders | Projects, vault and UTC Scheduled Tasks; reminder-to-draft is explicit and never sends. | Hosted fixtures; no owner-installed or background automation qualification. |
+| Local Addons | Word/Excel/PowerPoint Studio local export review; inert skill/plugin previews; isolated connector previews. | Live Gmail/Drive/Calendar/Outlook/Slack disabled in default; Office picture feature separate. GitHub has separate explicit read/auth routes, not runtime writes. |
+| Dictation and Windows UI | Local CPU dictation and offline composer; protected-data and Windows prerequisite checks. | Physical microphone, installed WebView2/GUI and owner Windows acceptance remain separate. |
+| Finance and release | Financial policy 4 / IPC 6; unresolved charges retain original provider/account identity; automatic startup release discovery disabled for Alpha. | No provider billing, signing, stable-release or production qualification. |
+
+See [local Alpha workflows](SETUP-AND-USE.md#local-alpha-workflows) for operating guidance. The dated sections below retain their original source, evidence, results and limitations.
+
 ## 10 December 2026: v0.2.5.7 Alpha engineering build
 
 This repository's unsigned Windows x64 build from `main` uses the **GPT-6 Luna** profile for offline QA. It does not accept a real provider key or send live requests.
@@ -211,7 +257,7 @@ Reconciled 5 November 2026. The previous delivered software snapshot was [`57339
 
 ## Capability and evidence matrix
 
-The matrix below preserves earlier engineering evidence, including Meta-era runtime claims. For current Luna Alpha capability and acceptance boundaries, use the [7 December record](#7-december-2026-v0257-alpha-engineering-build) and [current setup](SETUP-AND-USE.md#luna-engineering-candidate).
+The matrix below preserves earlier engineering evidence, including Meta-era runtime claims. For current Luna Alpha capability and acceptance boundaries, use the [current Alpha capability matrix](#current-alpha-capabilities), [Luna text contract](providers/luna-text.md) and [current setup](SETUP-AND-USE.md#luna-engineering-candidate).
 
 | Area | Implemented behaviour | Evidence / remaining boundary |
 | --- | --- | --- |
@@ -230,6 +276,8 @@ The matrix below preserves earlier engineering evidence, including Meta-era runt
 | Startup/rendering | Dark native/WebView setup, guarded reveal and bounded capture-only trace | One earlier owner recording is not repeated acceptance or a causal flicker cure. The 6,000/10,000-ms bounds remain. |
 
 ## Source-pinned limits
+
+The following table retains earlier Meta-era limits and shared local bounds. For the active Alpha text-only source path, use the [Luna transport and limits](providers/luna-text.md#fixed-host-transport-and-limits); the historical media-request limit does not apply to Luna.
 
 | Limit | Value / interpretation | Source |
 | --- | --- | --- |

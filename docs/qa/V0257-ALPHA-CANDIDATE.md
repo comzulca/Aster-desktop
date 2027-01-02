@@ -3,7 +3,7 @@
 Baseline main revision: `16ffeff9076a5c863c18c9fc36567d132bfdd583`. This is an Alpha candidate, not an official Beta
 announcement or stable release. Windows reports `0.2.5.7`; the package
 metadata uses `0.2.5+7`. Verify the exact source revision in **Help → About Aster**.
-The [10 December receipt](../ENGINEERING-STATUS.md#10-december-2026-v0257-alpha-engineering-build) identifies the current unsigned offline installer. The revision above is the original acceptance-plan baseline, not that installer's source.
+The [2 January source and installation checkpoint](../ENGINEERING-STATUS.md#2-january-2027-source-and-installation-checkpoint) distinguishes the current source from completed unsigned offline installers. The revision above is the original acceptance-plan baseline, not an installer source or a new acceptance result.
 
 ## First-run acceptance
 
@@ -67,5 +67,5 @@ not replace this exercise. In a disposable Windows profile with no key:
    label the candidate official Beta or publish a stable release on the
    basis of unsigned CI alone.
 
-See the [security policy](../../Security.md) for native custody and signed
+See the [security policy](../../Aster_security.md) for native custody and signed
 qualification, and the [setup guide](../SETUP-AND-USE.md) for local QA.

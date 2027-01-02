@@ -1,5 +1,7 @@
 # Current attachment contract — v0.2.4
 
+> **Current applicability — 2 January 2027:** This page retains the earlier Meta attachment contract and its dated protocol-5 evidence. New chat attachment import is disabled in the default v0.2.5.7 Alpha. Existing protected derivatives can be viewed locally; neither viewing nor passing native codec probes enables a new provider disclosure. See the [current Luna text contract](luna-text.md) and [source checkpoint](../ENGINEERING-STATUS.md#2-january-2027-source-and-installation-checkpoint). Dated evidence below is preserved.
+
 The attachment behaviour from `57339a6` is unchanged by the [spending/Send correction](../qa/SEND-READINESS-20261105.md). Current IPC protocol is 5; financial policy remains 4. The earlier receipt qualifies only its recorded source. [SPEC-0007](../specs/SPEC-0007.md), [ADR-0022](../adr/ADR-0022.md), [threat register](../security/THREAT-MODEL-0007.md), [operating guide](../SETUP-AND-USE.md).
 
 ## Selection and custody

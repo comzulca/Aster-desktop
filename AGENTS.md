@@ -4,7 +4,7 @@ For v0.2.5 and later, apply the [security and secure coding policy](./Aster_secu
 
 ## Current dependency baseline
 
-Use the manifests and lockfiles for resolved versions. The [23 November dependency review](docs/ENGINEERING-STATUS.md#23-november-2026) records the current lockfile changes and compatibility constraints. The dated instructions below document earlier maintenance.
+Use the manifests and lockfiles for resolved versions. The [2 January source checkpoint](docs/ENGINEERING-STATUS.md#2-january-2027-source-and-installation-checkpoint), [current lockfile cohort](docs/BUILDING.md#frontend-maintenance-cohort) and [documentation reconciliation](docs/qa/DOCUMENTATION-RECONCILIATION-20270102.md) record the latest integrated dependency cohort and evidence boundaries. Keep the reviewed WinRT and vendored JPEG constraints. The [23 November dependency review](docs/ENGINEERING-STATUS.md#23-november-2026) and dated instructions below document earlier maintenance. Require fresh source-bound results from all five mandatory jobs before integration; do not treat an earlier receipt as qualification of a new commit or installer.
 
 ## 18 November dependency integration
 

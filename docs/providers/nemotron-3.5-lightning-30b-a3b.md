@@ -1,3 +1,5 @@
+> **2 January 2027 applicability:** This provider remains retired. The current v0.2.5.7 Alpha selects [GPT-6 Luna](luna-text.md), with live inference disabled in the default engineering build. The November navigation and earlier records below refer to their own dated Meta-era checkpoints.
+
 **Retired provider — 5 November 2026 navigation:** this is a historical contract, not an active v0.2.4 route. The only current inference pair is [Meta Model API / Muse Spark 1.3 Contributor](meta-muse-spark-1.3-contributor.md). Original dated evidence below is preserved without reactivation or new-source qualification.
 
 ---

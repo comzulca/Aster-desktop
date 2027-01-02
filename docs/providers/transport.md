@@ -1,5 +1,7 @@
 # Current host transport — v0.2.4
 
+> **Current applicability — 2 January 2027:** This page retains the v0.2.4 Meta transport contract and its dated protocol-5 evidence. The default v0.2.5.7 Alpha has no live inference; a separately gated text-only Luna contract uses IPC protocol 6 / financial policy 4. The earlier Chat Completions and media wire limits below do not describe Luna. See the [current Luna text contract](luna-text.md) and [source checkpoint](../ENGINEERING-STATUS.md#2-january-2027-source-and-installation-checkpoint). Dated evidence below is preserved.
+
 Current implementation reviewed against PR #70 head `c6974cd`, 5 November 2026. Financial policy: **4**; IPC protocol: **5**. [Maintenance and final delivery receipt](https://github.com/comzulca/Aster-desktop/pull/70). The previous `57339a6` receipt describes its original bytes only. [Current status](../ENGINEERING-STATUS.md), [engineering receipt](../qa/FINAL-ENGINEERING-V024-20261105.md), [provider pair](meta-muse-spark-1.3-contributor.md), [attachments](attachments.md).
 
 ## Fixed routes and authority
